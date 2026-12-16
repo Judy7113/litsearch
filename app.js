@@ -603,9 +603,11 @@ function forYou(n = 20) {
   const cos = (va, vb) => { let s = 0; const [a, b] = va.size < vb.size ? [va, vb] : [vb, va]; a.forEach((w, t) => { const x = b.get(t); if (x) s += w * x; }); return s; };
   const tkey = a => String(a.t || '').toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]/g, '').slice(0, 60);
   const savedT = new Set(seeds.map(([id]) => tkey(BYID.get(id) || {})));
+  const dkey = a => String(a.doi || '').toLowerCase().replace(/^https?:\/\/(dx\.)?doi\.org\//, '').trim();
+  const savedD = new Set(seeds.map(([id]) => dkey(BYID.get(id) || {})).filter(Boolean));
   const cand = [];
   for (const a of ALL) {
-    const id = String(a.id); if (S.lib[id] && S.lib[id].saved) continue; if (hide[id] || savedT.has(tkey(a))) continue;
+    const id = String(a.id); if (S.lib[id] && S.lib[id].saved) continue; if (hide[id] || savedT.has(tkey(a)) || (dkey(a) && savedD.has(dkey(a)))) continue;
     const v = VEC.get(id); if (!v) continue;
     let s = 0; v.forEach((w, t) => { const x = prof.get(t); if (x) s += w * x; }); s /= nm;
     s += (a.weekly ? .03 : 0) + (a.pdf ? .015 : 0) + Math.min(a.score || 0, 100) / 4000;
