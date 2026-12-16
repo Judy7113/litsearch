@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>LitSearch AI</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/favicon.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="LitSearch">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="stylesheet" href="styles.css?v=17">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="主選單">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 4h10a4 4 0 0 1 4 4v12H9a4 4 0 0 1-4-4z"/><path d="M9 9h6M9 13h4"/></svg></div>
+      <div><b>LitSearch AI</b><small>研究文獻探索</small></div>
+    </div>
+    <button class="side-search" data-action="palette"><span class="i" data-i="search"></span><span>搜尋</span><kbd>Ctrl K</kbd></button>
+    <nav class="side-nav" id="sideNav"></nav>
+    <div class="side-foot">
+      <a class="acct-chip" id="acctChip" href="#/account"></a>
+      <button class="ghost-btn" id="installBtn" data-action="install" hidden><span class="i" data-i="download"></span><span>安裝 App</span></button>
+      <button class="ghost-btn" data-action="theme"><span class="i" data-i="moon"></span><span>深色模式</span></button>
+    </div>
+  </aside>
+
+  <main class="main" id="main" tabindex="-1">
+    <header class="topbar" id="topbar">
+      <button class="icon-btn back" id="backBtn" aria-label="返回" hidden><span class="i" data-i="back"></span></button>
+      <h1 class="top-title" id="topTitle">今日</h1>
+      <div class="top-actions">
+        <button class="icon-btn" data-action="palette" aria-label="搜尋"><span class="i" data-i="search"></span></button>
+        <button class="icon-btn" data-action="theme" aria-label="切換深淺色"><span class="i" data-i="moon"></span></button>
+      </div>
+    </header>
+    <div id="view" class="view"></div>
+  </main>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="分頁"></nav>
+<div class="cmp-bar" id="cmpBar" hidden></div>
+
+<div class="sheet-wrap" id="sheetWrap" hidden>
+  <div class="sheet-backdrop" data-action="close-sheet"></div>
+  <div class="sheet" role="dialog" aria-modal="true" id="sheet"></div>
+</div>
+
+<div class="palette-wrap" id="paletteWrap" hidden>
+  <div class="sheet-backdrop" data-action="close-palette"></div>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="快速搜尋">
+    <div class="palette-input"><span class="i" data-i="search"></span><input id="paletteInput" placeholder="搜尋標題、作者、期刊、關鍵字…" autocomplete="off"><kbd>Esc</kbd></div>
+    <div class="palette-list" id="paletteList"></div>
+  </div>
+</div>
+
+<div class="reader" id="reader" role="dialog" aria-modal="true" aria-label="PDF 閱讀器" hidden></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="firebase-config.js?v=17"></script>
+<script src="data.js?v=17"></script>
+<script src="weekly.js?v=17" onerror="window.LS_WEEKLY=null"></script>
+<script src="app.js?v=17"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+// LitSearch 離線快取：網站本體先用快取、背景更新；外部服務（翻譯、OpenAlex、出版社）不快取
+const VER = 'litsearch-v17';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'data.js', 'weekly.js', 'firebase-config.js',
+  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon.png',
+  'vendor/pdf.min.js', 'vendor/pdf.worker.min.js'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(VER).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VER).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const req = e.request; if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  const same = url.origin === location.origin && !url.pathname.startsWith('/api/');
+  const fbSdk = url.host === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
+  if (!same && !fbSdk) return;
+  const key = same ? url.origin + url.pathname : req.url;   // 忽略 ?v= 版本號
+  e.respondWith(caches.open(VER).then(async c => {
+    const hit = await c.match(key);
+    const net = fetch(req).then(r => { if (r.ok) c.put(key, r.clone()); return r; }).catch(() => null);
+    if (hit) { e.waitUntil(net); return hit; }
+    const r = await net;
+    if (r) return r;
+    if (req.mode === 'navigate') return (await c.match(new URL('index.html', self.registration.scope).href)) || (await c.match(self.registration.scope)) || Response.error();
+    return Response.error();
+  }));
+});

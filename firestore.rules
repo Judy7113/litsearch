@@ -1,0 +1,9 @@
+rules_version = '2';
+// 每個人只能讀寫自己的書庫
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
