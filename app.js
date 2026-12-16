@@ -445,7 +445,7 @@ async function translate(text) {
 let proxyOk = null;
 async function checkProxy() {
   if (proxyOk !== null) return proxyOk;
-  if (!/^https?:$/.test(location.protocol)) return (proxyOk = false);
+  if (!/^https?:$/.test(location.protocol) || !/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) return (proxyOk = false);
   try { const r = await fetch('/api/ping', { cache: 'no-store' }); proxyOk = r.ok && (await r.text()) === 'ok'; } catch { proxyOk = false; }
   return proxyOk;
 }
