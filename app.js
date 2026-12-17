@@ -719,6 +719,7 @@ function render() {
     else if (r === 'insights') [title, html] = pageInsights();
     else if (r === 'compare') { [title, html] = pageCompare(); back = true; }
     else if (r === 'account') [title, html] = pageAccount();
+    else if (r === 'help') [title, html] = pageHelp();
     else if (r === 'foryou') [title, html] = pageForYou();
     else if (r === 'article') { [title, html] = pageArticle(decodeURIComponent(parts[1] || '')); back = true; }
     else [title, html] = ['找不到頁面', `<div class="empty">${icon('info')}<h4>找不到這個頁面</h4><p><a href="#/today">回到今日</a></p></div>`];
@@ -1185,7 +1186,7 @@ function pageAccount() {
   const m = me();
   const ents = Object.entries(S.lib).filter(([id, e]) => e.saved && BYID.get(id));
   const nNotes = ents.filter(([, e]) => e.note).length, nDone = ents.filter(([, e]) => e.status === 'done').length;
-  let h = `<div class="page-head"><div><div class="eyebrow">${m.guest ? '訪客模式' : '個人帳號'}</div><h2>我的帳號</h2></div></div>
+  let h = `<div class="page-head"><div><div class="eyebrow">${m.guest ? '訪客模式' : '個人帳號'}</div><h2>設定</h2></div></div>
   <div class="acct-card">${avatar(m.avatar, 88, m.name)}
     <div class="acct-main"><h3>${esc(m.name)}</h3>
       <p>${m.guest ? '尚未登入：書庫只存在這台電腦的瀏覽器' : esc(m.email || '')}</p>
@@ -1206,14 +1207,12 @@ function pageAccount() {
     <button class="opt" data-action="theme">${icon('moon')}<div style="flex:1"><b>深色模式</b><small>目前：${document.documentElement.classList.contains('dark') ? '深色' : '淺色'}</small></div></button>
     <button class="opt" data-action="menu-lang">${icon('translate')}<div style="flex:1"><b>語言與翻譯</b><small>介面繁體中文・翻譯引擎：${S.tr === 'builtin' ? '瀏覽器內建' : 'Google'}</small></div></button>
     <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${S.proj.length} 個專案</small></div></a>
-    <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button>
-    <button class="opt" data-action="menu-help">${icon('help')}<div style="flex:1"><b>說明</b><small>匯入、專案、APA 與快捷鍵</small></div></button></div></section>`;
-  h += `<section class="section" id="guide">${secHead('使用說明', '第一次使用？照著 7 個步驟走一遍')}${guideHtml()}</section>`;
+    <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button></div></section>`;
   h += installSection();
   if (!m.guest) h += `<section class="section">${secHead('帳號管理', '')}
     <div class="opt-list">${AUTH.user.providerData.some(p => p.providerId === 'password') ? `<button class="opt" data-action="reset-pw-me">${icon('lock')}<div><b>重設密碼</b><small>寄一封重設密碼的信到 ${esc(m.email)}</small></div></button>` : ''}
     <button class="opt" data-action="delete-account">${icon('trash')}<div><b style="color:var(--danger)">刪除帳號</b><small>刪除帳號與雲端書庫，無法復原</small></div></button></div></section>`;
-  return ['我的帳號', h];
+  return ['設定', h];
 }
 
 /* ================= 專案（像 Zotero 的資料夾：一篇文獻可放進多個專案） ================= */
@@ -1428,17 +1427,6 @@ function langSheet() {
   <label class="opt">${icon('translate')}<div style="flex:1"><b>翻譯引擎</b><small>Google 較準，但文字會送到 Google；瀏覽器內建不外傳，但不是每個瀏覽器都有</small></div>
     <select class="field" style="width:auto" data-input="tr-engine"><option value="google" ${S.tr !== 'builtin' ? 'selected' : ''}>Google 翻譯</option><option value="builtin" ${S.tr === 'builtin' ? 'selected' : ''}>瀏覽器內建</option></select></label></div>`);
 }
-function helpSheet() {
-  openSheet(`<h3>說明</h3><p class="lead">常用操作與快捷鍵</p>
-  <dl class="info help-dl">
-    <div><dt>匯入已下載的 PDF</dt><dd>書庫或專案頁按「匯入 PDF」，可一次拖進很多檔案。有 DOI 會自動補齊書目，沒有的標成「書目待確認」。</dd></div>
-    <div><dt>專案與資料夾</dt><dd>左邊選單「專案」→ 新增專案 → 用資料夾分類（如文獻探討、研究方法）。同一篇可放進多個專案。</dd></div>
-    <div><dt>APA 參考文獻</dt><dd>專案頁最下方：複製後貼到 Word 會保留斜體與首行凸排；也能下載 Word、RIS（Zotero／EndNote）、BibTeX。作者姓名是自動解析的，投稿前請人工確認。</dd></div>
-    <div><dt>閱讀與劃重點</dt><dd>PDF 閱讀器選取文字即可翻譯或標色，重點會收進筆記與匯出。</dd></div>
-    <div><dt>資料存在哪裡</dt><dd>收藏、筆記、專案登入後會同步到帳號；PDF 檔只存在這台電腦的瀏覽器。</dd></div>
-    <div><dt>快捷鍵</dt><dd><kbd>Ctrl K</kbd> 快速搜尋・<kbd>/</kbd> 搜尋頁・<kbd>Ctrl ,</kbd> 設定・<kbd>Esc</kbd> 關閉視窗</dd></div>
-  </dl>`);
-}
 document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') { ev.preventDefault(); closeMenu(); go('#/account'); } });
 window.addEventListener('resize', closeMenu);
 
@@ -1543,14 +1531,56 @@ function rdLookSheet() { openSheet(`<h3>閱讀外觀</h3><p class="lead">套用�
 
 /* ================= 使用說明 ================= */
 function guideHtml() {
-  const step = (n, t, body, open) => `<details class="guide" ${open ? 'open' : ''}><summary><span class="g-n">${n}</span>${t}</summary><div class="g-body">${body}</div></details>`;
-  return step(1, '先選研究興趣', '<p>在本頁「研究興趣」選幾個方向，或輸入自己的關鍵字（中文也可以）。「為你推薦」會優先挑相關論文，並每次上網找最近 45 天的新論文。</p>', true)
-    + step(2, '找文獻', '<p>「搜尋」找網站內的文獻；「外部探索」連到 OpenAlex 找全世界的論文，<b>可以直接輸入中文</b>，系統會先翻成英文再查。看到喜歡的按「取得」收進書庫。</p>')
-    + step(3, '匯入電腦裡的 PDF', '<p>書庫或專案頁按「匯入 PDF」，可一次拖很多檔案。有 DOI 會自動補齊書目，沒有的標「書目待確認」，到文獻頁按「編輯書目」修正。</p>')
-    + step(4, '閱讀、翻譯、劃重點', '<p>有 PDF 的文獻按「閱讀」。切到「中英對照」或「只看中文」，點段落就翻譯。選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記；按「備註」在旁邊寫筆記。右上「Aa」可調主題顏色、字體和字的大小。</p>')
-    + step(5, '專案與 APA 參考文獻', '<p>左側「專案」建立專案、分資料夾。專案頁最下方可複製 APA 第 7 版參考文獻（貼到 Word 保留斜體）、下載 Word、RIS 或 BibTeX。作者姓名是自動解析的，<b>投稿前請人工確認</b>。</p>')
-    + step(6, '帳號、同步與備份', '<p>登入後，收藏、筆記、重點、專案和偏好會同步到帳號，換電腦也看得到；<b>PDF 檔只存在這台電腦</b>，換電腦要重新匯入。沒登入時請記得用「備份與還原」下載備份檔。</p>')
-    + step(7, '裝成 App 與快捷鍵', '<p>可以「安裝成 App」放在桌面或手機主畫面，離線也能看已存的書庫。快捷鍵：<kbd>Ctrl K</kbd> 快速搜尋、<kbd>/</kbd> 搜尋頁、<kbd>Ctrl ,</kbd> 設定、<kbd>Esc</kbd> 關閉視窗。</p>');
+  const G = [
+    ['開始使用', [
+      ['登入與帳號', '左下角按頭像 →「登入／註冊」，可用 Google 或 Email。登入後收藏、筆記、重點、專案和偏好會同步到帳號，換電腦也看得到。不登入也能用，資料只存在這台電腦。'],
+      ['個人資料與頭像', '「設定」裡改名稱、選頭像（含小老虎等貼圖）。'],
+      ['研究興趣', '「設定 → 研究興趣」選網站分類、研究方向，或自己輸入關鍵字（中文會自動翻成英文）。會影響「為你推薦」與每天找的新論文。'],
+    ]],
+    ['找文獻', [
+      ['今日', '首頁：為你推薦、本週推薦（依你的興趣排序）、繼續閱讀、本週熱門、免費全文與最新收錄。'],
+      ['為你推薦', '依研究興趣，以及你收藏、評分、寫筆記的文獻挑選，每篇會寫推薦原因；上方「最近的新論文」每次打開都會上網找最近 45 天的論文。按「不感興趣」可移除。'],
+      ['排行榜', '熱門、高引用、最新與每週一自動更新的本週推薦，可依分類篩選。'],
+      ['分類', '依研究主題瀏覽，也可以依研究方法、期刊找。'],
+      ['搜尋', '搜尋網站內的文獻，可依分類、年份、期刊、免費全文、有 PDF、未讀篩選與排序。快捷鍵 <kbd>/</kbd> 開搜尋頁，<kbd>Ctrl K</kbd> 在任何頁面快速搜尋與跳頁。'],
+      ['外部探索', '連到 OpenAlex 找全世界的論文，<b>可以直接輸入中文</b>，系統先翻成英文再查（機器翻譯，請人工確認關鍵字）；也可以貼 DOI 直接查書目。看到喜歡的按「取得」收進書庫。'],
+      ['研究洞察', '用圖表看資料庫的年份趨勢、主題分布與研究方法。'],
+    ]],
+    ['文獻頁', [
+      ['基本資訊', '中英文標題、期刊、年份、作者、DOI；綠色「書目已比對」代表書目已核對，「書目待確認」請按「編輯書目」修正。'],
+      ['重點速讀與摘要翻譯', '從英文摘要依句型擷取研究目的、方法、發現（規則式，非 AI 生成，請人工確認），摘要可一鍵翻成中文。'],
+      ['我的閱讀', '設定閱讀狀態（想讀／閱讀中／已讀）、評 1–5 顆星、加標籤、寫筆記，都會自動儲存。'],
+      ['全文 PDF', '有免費全文可直接下載存到書庫，或拖入自己的 PDF。'],
+      ['引用格式', 'APA 7、APA 文中引用、MLA、Chicago、BibTeX、RIS 一鍵複製。作者姓名是自動解析的，投稿前請人工確認。'],
+      ['加入比較、加入專案', '「加入比較」最多 4 篇並排看年份、方法與發現；「加入專案」放進專案資料夾。'],
+      ['相關文獻', '依文字相似度列出相近的文獻。'],
+    ]],
+    ['我的書庫與專案', [
+      ['我的書庫', '依狀態（想讀、閱讀中、已讀）、有筆記、有 PDF 與標籤篩選，可依更新時間、評分、年份排序。'],
+      ['匯入電腦裡的 PDF', '書庫或專案頁按「匯入 PDF」，可一次拖很多檔案。有 DOI／arXiv 會自動補齊書目，沒有的標「書目待確認」。'],
+      ['專案', '像 Zotero：建立專案、分資料夾（如文獻探討、研究方法），同一篇可放進多個專案，可在專案內移動資料夾。'],
+      ['APA 參考文獻', '專案頁最下方複製 APA 第 7 版參考文獻（貼到 Word 保留斜體與首行凸排），或下載 Word、RIS（Zotero／EndNote）、BibTeX。'],
+      ['匯出與備份', '「匯出」把書目、筆記、重點存成 Markdown、CSV、BibTeX、RIS；「備份與還原」下載整個書庫的備份檔，沒登入時請定期備份。'],
+    ]],
+    ['閱讀器', [
+      ['三種看法', '「原文頁面」看 PDF 原樣（可放大縮小）、「中英對照」英文下面接中文、「只看中文」。點段落就翻譯，或開「自動翻譯」。'],
+      ['螢光筆與底線', '選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記，會同時翻譯；點已標記的文字可移除或複製。'],
+      ['備註與筆記', '標記後按「加備註」在右邊寫筆記，有備註的重點會出現 ✎。右側「筆記與重點」上方可寫整篇的筆記，自動儲存，匯出時會一起帶出。'],
+      ['閱讀外觀與護眼', '「Aa」調整主題顏色（白、米白、復古、護眼、淡藍、夜間）、字體（明體、黑體、楷體）、字的大小與行距；「護眼」一鍵切換柔和綠底並調暗原文頁面。'],
+      ['翻譯引擎', '「設定 → 語言」可選 Google 翻譯（較準，文字會送到 Google，忙碌時自動改用 MyMemory）或瀏覽器內建翻譯（不外傳）。中文為機器翻譯，請人工確認。'],
+    ]],
+    ['其他', [
+      ['深色模式', '「設定 → 偏好設定」切換淺色／深色。'],
+      ['裝成 App', '左下角選單「取得 App」安裝到桌面或手機主畫面，離線也能看已存的書庫。'],
+      ['資料存在哪裡', '收藏、筆記、重點、專案、偏好：登入後同步到帳號；<b>PDF 檔只存在這台電腦的瀏覽器</b>，換電腦要重新匯入。'],
+      ['快捷鍵', '<kbd>Ctrl K</kbd> 快速搜尋・<kbd>/</kbd> 搜尋頁・<kbd>Ctrl ,</kbd> 設定・<kbd>Esc</kbd> 關閉視窗'],
+      ['意見回饋', '左下角選單「傳送意見回饋」到 GitHub 回報問題或建議。'],
+    ]],
+  ];
+  return G.map(([sec, items], si) => `<section class="section">${secHead(sec, '')}${items.map(([t, b], i) => `<details class="guide"><summary><span class="g-n">${si + 1}.${i + 1}</span>${t}</summary><div class="g-body"><p>${b}</p></div></details>`).join('')}</section>`).join('');
+}
+function pageHelp() {
+  return ['說明', `<div class="page-head"><div><div class="eyebrow">使用說明</div><h2>說明</h2></div></div><p class="lead">點開每一項看怎麼用。</p>${guideHtml()}`];
 }
 
 /* ================= 外部探索：中文關鍵字 ================= */
@@ -1891,7 +1921,7 @@ document.addEventListener('click', ev => {
     case 'acct-menu': $('.menu-pop') ? closeMenu() : acctMenu(t); break;
     case 'menu-go': closeMenu(); go(v); break;
     case 'menu-lang': closeMenu(); langSheet(); break;
-    case 'menu-help': closeMenu(); go('#/account'); setTimeout(() => { const g = $('#guide'); if (g) g.scrollIntoView({ block: 'start' }); }, 60); break;
+    case 'menu-help': closeMenu(); go('#/help'); break;
     case 'menu-login': closeMenu(); if (AUTH.enabled) authSheet('login'); else go('#/account'); break;
     case 'menu-logout': closeMenu(); AUTH.fb.A.signOut(AUTH.fb.auth).then(() => { toast('已登出'); go('#/today'); }); break;
     case 'menu-install': closeMenu(); if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; updateInstallUi(); }); } else go('#/account'); break;
