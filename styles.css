@@ -822,3 +822,20 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .team-strip span { margin-left: 16px; }
 .team-pts { margin: 0 0 16px; padding-left: 20px; color: var(--text-2); font-size: 14px; line-height: 1.8; }
 .team-sheet h4 { font-size: 15px; margin-bottom: 6px; }
+
+/* ===== 隱私權與授權（參考 Claude 設定頁） ===== */
+.lg-intro { color: var(--text-2); font-size: 15px; line-height: 1.75; margin: 0 0 8px; }
+.lg-rows { border-top: 1px solid var(--line); }
+.lg-row { display: flex; align-items: center; width: 100%; padding: 16px 2px; border-bottom: 1px solid var(--line); font-size: 15px; text-align: left; color: var(--text); }
+.lg-row:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
+.lg-row .mp-chev { margin-left: auto; color: var(--text-2); font-size: 22px; line-height: 1; }
+.lg-h { font-size: 17px; margin: 30px 0 4px; }
+.lg-pref { display: flex; align-items: center; gap: 20px; padding: 16px 2px; border-bottom: 1px solid var(--line); }
+.lg-pref > div { flex: 1; min-width: 0; }
+.lg-pref b { display: block; font-size: 15px; font-weight: 500; margin-bottom: 4px; }
+.lg-pref small { display: block; color: var(--text-2); font-size: 13.5px; line-height: 1.6; }
+.sw-tg { flex: none; width: 46px; height: 28px; border-radius: 999px; background: var(--line-2, #d1d1d6); position: relative; transition: background .2s; }
+.sw-tg span { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .2s; }
+.sw-tg.on { background: #2f6fde; }
+.sw-tg.on span { transform: translateX(18px); }
+.team-sheet .lg-pref { border: 0; background: var(--surface-2); border-radius: 12px; padding: 12px 14px; }

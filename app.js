@@ -592,7 +592,7 @@ function schedulePush() { if (!AUTH.user || !AUTH.fb) return; clearTimeout(pushT
 async function pushNow() {
   if (!AUTH.user || !AUTH.fb) return;
   const { F, db } = AUTH.fb;
-  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [], pref: S.pref, rdp: S.rdp });
+  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [], pref: S.pref, rdp: S.rdp, sharePdf: S.sharePdf, tr: S.tr });
   try { await F.setDoc(F.doc(db, 'users', AUTH.user.uid), { profile: AUTH.profile, data, updated: F.serverTimestamp() }); setSync('已同步 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })); }
   catch (e) { console.error(e); setSync('同步失敗：' + authMsg(e)); }
 }
@@ -1166,7 +1166,7 @@ function pageForYou() {
   if (!fy.seeds && !fy.hasI) return ['為你推薦', h + `<div class="empty">${icon('star')}<h4>先選研究興趣，或收藏幾篇文獻</h4><p>推薦會依你的研究興趣，以及收藏、評分、寫筆記的文獻來挑選。</p><p class="mt"><button class="btn" data-action="int-open">選擇研究興趣</button> <a class="btn soft" href="#/charts">去逛排行榜</a></p></div>`];
   const pf = prefOf(); const ints = pf.cats.map(k => (CATS[k] || CATS.other).name).concat(pf.kw.map(k => k.zh));
   h += `<div class="fy-head"><div class="hstack"><div style="flex:1"><b>推薦依據</b><p>${ints.length ? `研究興趣 ${ints.length} 項` : '尚未設定研究興趣'}${fy.seeds ? `・書庫裡的 ${fy.seeds} 篇文獻（評分高、有筆記、最近看過的影響較大）` : ''}</p></div><button class="btn soft" data-action="int-open">${icon('edit')}調整興趣</button></div>${ints.length ? `<div class="suggest">${ints.map(t => `<span class="pill on">${esc(t)}</span>`).join('')}</div>` : ''}${fy.topics.length ? `<div class="suggest">${fy.topics.map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div>` : ''}</div>`;
-  h += liveHtml(); if (prefOf().kw.some(k => k.en)) setTimeout(loadLive, 0);
+  h += liveHtml(); if (prefOf().kw.some(k => k.en) && prefOf().live !== false) setTimeout(loadLive, 0);
   h += `<section class="section">${secHead('網站裡的推薦', '')}` + (fy.list.length ? `<div class="list">${fy.list.map(x => item(x.a, { reason: reasonOf(x), dismiss: true })).join('')}</div>` : '<div class="empty"><h4>已經沒有新的推薦了</h4><p>你把相關的都收藏了！</p></div>') + '</section>';
   h += `<p class="notice mt">${icon('info')}<span>網站裡的推薦依研究興趣與標題、摘要的文字相似度計算，在你的瀏覽器裡完成；「最近的新論文」會把你的興趣關鍵字（英文）送到 OpenAlex 查詢，中文標題為機器翻譯。</span></p>`;
   return ['為你推薦', h];
@@ -1215,6 +1215,7 @@ function pageAccount() {
     <button class="opt" data-action="menu-lang">${icon('translate')}<div style="flex:1"><b>語言與翻譯</b><small>介面繁體中文・翻譯引擎：${S.tr === 'builtin' ? '瀏覽器內建' : 'Google'}</small></div></button>
     <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${allProj().length} 個專案</small></div></a>
     <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button></div></section>`;
+  h += `<section class="section" id="privacy">${secHead('隱私權與授權', '')}<div class="lg-box">${legalHtml()}</div></section>`;
   h += installSection();
   if (!m.guest) h += `<section class="section">${secHead('帳號管理', '')}
     <div class="opt-list">${AUTH.user.providerData.some(p => p.providerId === 'password') ? `<button class="opt" data-action="reset-pw-me">${icon('lock')}<div><b>重設密碼</b><small>寄一封重設密碼的信到 ${esc(m.email)}</small></div></button>` : ''}
@@ -1395,7 +1396,7 @@ async function teamFlushNow() {
   }
 }
 // 專案裡有、自己電腦有、但還沒分享的 PDF → 上傳
-function teamUploadMissing(p) { Object.keys(p.items).forEach(aid => { if (S.pdfs[aid] && !p.files[aid]) teamUploadPdf(p, aid); }); }
+function teamUploadMissing(p) { if (S.sharePdf === false) return; Object.keys(p.items).forEach(aid => { if (S.pdfs[aid] && !p.files[aid]) teamUploadPdf(p, aid); }); }
 async function teamUploadPdf(p, aid) {
   const key = p.id + '/' + aid; if (teamUp.has(key)) return; teamUp.add(key);
   try {
@@ -1431,7 +1432,7 @@ function teamSheet(pid) {
   const p = projById(pid); if (!p) return;
   if (!isTeam(p)) {
     openSheet(`<div class="team-sheet" data-pid="${esc(pid)}"><h3>和組員共用這個專案</h3><p class="lead">轉成「小組共用專案」後，用邀請連結把組員加進來。只有收到連結、並且登入的人才能看到和修改。</p>
-    <ul class="team-pts"><li>專案裡的文獻、資料夾、引用的句子，所有成員看到的都一樣，有人修改會即時更新</li><li>你電腦裡的 PDF 會上傳到共用空間（每份最多 15 MB），組員打開時自動下載</li><li>個人的筆記、螢光筆重點仍然只有自己看得到</li></ul>
+    <ul class="team-pts"><li>專案裡的文獻、資料夾、引用的句子，所有成員看到的都一樣，有人修改會即時更新</li><li>你電腦裡的 PDF 會上傳到共用空間（每份最多 15 MB），組員打開時自動下載。<b>從學校資料庫下載的付費論文通常不能分享</b>，可在「設定 → 隱私權與授權」關閉自動分享</li><li>個人的筆記、螢光筆重點仍然只有自己看得到</li></ul>
     ${AUTH.user ? `<div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" data-action="team-create" data-v="${esc(pid)}">${icon('user')}轉成共用專案</button></div>`
       : `<p class="notice">${icon('info')}<span>共用專案需要登入帳號，才能確認是誰在看、誰在改。</span></p><div class="sheet-actions"><button class="btn" data-action="login-open">登入／註冊</button></div>`}</div>`);
     return;
@@ -1442,7 +1443,8 @@ function teamSheet(pid) {
   <div class="hstack"><input class="field" readonly value="${esc(inviteUrl(p))}" style="flex:1" onclick="this.select()"><button class="btn" data-action="team-copy" data-v="${esc(pid)}">${icon('copy')}複製連結</button></div>
   ${own ? `<p class="small muted mt">連結外流了？<button class="btn plain" data-action="team-recode" data-v="${esc(pid)}" style="padding:0">重設邀請連結</button>（舊連結會失效，已加入的成員不受影響）</p>` : ''}
   <h4 class="mt">成員（${mem.length} 人）</h4><div class="rows">${mem.map(([uid, m]) => `<div class="row">${avatar(m.avatar || 0, 34)}<div class="row-main"><div class="row-title">${esc(m.name || '成員')}${AUTH.user && uid === AUTH.user.uid ? '（你）' : ''}</div><div class="row-sub">${uid === p.owner ? '建立者' : '成員'}・${new Date(m.t || Date.now()).toLocaleDateString('zh-TW')} 加入</div></div>${own && uid !== p.owner ? `<button class="act" data-action="team-kick" data-v="${esc(pid)}" data-id="${esc(uid)}">移除</button>` : ''}</div>`).join('')}</div>
-  <p class="notice mt">${icon('info')}<span>共享：文獻、資料夾、引用的句子、PDF（${Object.keys(p.files).length} 份已分享）。不共享：個人筆記與螢光筆重點。</span></p></div>`);
+  <p class="notice mt">${icon('info')}<span>共享：文獻、資料夾、引用的句子、PDF（${Object.keys(p.files).length} 份已分享）。不共享：個人筆記與螢光筆重點。</span></p>
+  <div class="lg-pref mt"><div><b>自動分享我的 PDF</b><small>請只分享開放取用或你有權分享的檔案；學校資料庫的付費論文請組員各自下載。<button class="btn plain" data-action="legal" data-v="copy" style="padding:0">著作權注意事項</button></small></div>${sw(S.sharePdf !== false, 'pv-share', '自動分享我的 PDF')}</div></div>`);
 }
 async function teamUpdate(pid, ...args) { const { F, db } = AUTH.fb; await F.updateDoc(F.doc(db, 'teams', pid), ...args, fpath('updated'), F.serverTimestamp()); }
 async function teamJoin(pid, code) {
@@ -1692,7 +1694,7 @@ async function loadLive() {
 }
 function liveHtml() {
   const p = prefOf();
-  if (!p.kw.some(k => k.en)) return '';
+  if (!p.kw.some(k => k.en) || p.live === false) return '';
   const L = ui.live;
   let h = `<section class="section">${secHead('依你的興趣・最近的新論文', `每次打開時上網向 OpenAlex 查詢最近 45 天發表的論文・${p.kw.map(k => esc(k.zh)).join('、')}`)}`;
   if (!L || L.loading) return h + '<div class="spinner"></div></section>';
@@ -1771,6 +1773,7 @@ function guideHtml() {
       ['裝成 App', '左下角選單「取得 App」安裝到桌面或手機主畫面，離線也能看已存的書庫。'],
       ['資料存在哪裡', '收藏、筆記、重點、專案、偏好：登入後同步到帳號；<b>PDF 檔只存在這台電腦的瀏覽器</b>，換電腦要重新匯入。'],
       ['快捷鍵', '<kbd>Ctrl K</kbd> 快速搜尋・<kbd>/</kbd> 搜尋頁・<kbd>Ctrl ,</kbd> 設定・<kbd>Esc</kbd> 關閉視窗'],
+      ['隱私權與授權', '「設定 → 隱私權與授權」說明資料存在哪裡、哪些內容會送到外部服務、著作權與分享 PDF 的注意事項，也可以關閉 Google 翻譯、依興趣上網找論文、自動分享 PDF。'],
       ['意見回饋', '左下角選單「傳送意見回饋」到 GitHub 回報問題或建議。'],
     ]],
   ];
@@ -1779,6 +1782,55 @@ function guideHtml() {
 function pageHelp() {
   return ['說明', `<div class="page-head"><div><div class="eyebrow">使用說明</div><h2>說明</h2></div></div><p class="lead">點開每一項看怎麼用。</p>${guideHtml()}`];
 }
+
+/* ================= 隱私權與授權 ================= */
+const sw = (on, action, label) => `<button class="sw-tg ${on ? 'on' : ''}" role="switch" aria-checked="${on}" aria-label="${esc(label)}" data-action="${action}"><span></span></button>`;
+function legalHtml() {
+  const row = (k, t) => `<button class="lg-row" data-action="legal" data-v="${k}">${t}<span class="mp-chev">›</span></button>`;
+  const pref = (t, sub, on, action) => `<div class="lg-pref"><div><b>${t}</b><small>${sub}</small></div>${sw(on, action, t)}</div>`;
+  return `<p class="lg-intro">LitSearch AI 把你的資料留在自己手上，只在需要時才連到外部服務。下面說明資料存在哪裡、會送到哪裡，以及使用文獻時要注意的著作權。</p>
+  <div class="lg-rows">${row('data', '我們如何保存你的資料')}${row('ext', '哪些內容會送到外部服務')}${row('copy', '著作權與分享 PDF 的注意事項')}${row('lic', '資料來源與開放原始碼授權')}${row('note', '使用注意事項（機器翻譯與自動整理）')}</div>
+  <h4 class="lg-h">偏好設定</h4>
+  ${pref('使用 Google 翻譯', '比較準，但要翻譯的文字會送到 Google（忙碌時改用 MyMemory）。關閉後改用瀏覽器內建翻譯，文字不外傳，但不是每個瀏覽器都有。', S.tr !== 'builtin', 'pv-tr')}
+  ${pref('依興趣上網找新論文', '「為你推薦」會把你的興趣關鍵字（英文）送到 OpenAlex，查最近 45 天的論文。', prefOf().live !== false, 'pv-live')}
+  ${pref('自動分享 PDF 給組員', '在小組共用專案裡，自動上傳你電腦裡的 PDF 給成員。請只分享開放取用或你有權分享的檔案。', S.sharePdf !== false, 'pv-share')}`;
+}
+const LEGAL = {
+  data: ['我們如何保存你的資料', `<dl class="info help-dl">
+    <div><dt>沒登入時</dt><dd>收藏、筆記、重點、專案和設定都只存在這台電腦的瀏覽器（localStorage、IndexedDB），清除瀏覽器資料就會不見，請記得用「備份與還原」下載備份。</dd></div>
+    <div><dt>登入後</dt><dd>上面這些資料會同步到你的帳號（Google Firebase，資料中心在台灣 asia-east1），只有你自己讀得到，換電腦登入也看得到。</dd></div>
+    <div><dt>PDF 檔</dt><dd>只存在這台電腦的瀏覽器，不會同步到帳號。只有在「小組共用專案」並開啟「自動分享 PDF 給組員」時，才會上傳到該專案的共用空間，只有成員能下載。</dd></div>
+    <div><dt>小組共用專案</dt><dd>專案內的文獻、資料夾、引用的句子和分享的 PDF 存在共用空間，只有拿到邀請連結並登入的成員能讀寫。個人筆記與螢光筆重點不共享。建立者刪除專案時，共用的 PDF 會一起刪除。</dd></div>
+    <div><dt>刪除帳號</dt><dd>在「設定 → 帳號管理 → 刪除帳號」可刪除帳號與雲端資料，無法復原。</dd></div></dl>`],
+  ext: ['哪些內容會送到外部服務', `<dl class="info help-dl">
+    <div><dt>OpenAlex</dt><dd>外部探索的搜尋關鍵字、依興趣找新論文的關鍵字、匯入 PDF 時找到的 DOI，用來查詢論文書目。</dd></div>
+    <div><dt>CrossRef</dt><dd>用 DOI 查詢書目時送出的 DOI。</dd></div>
+    <div><dt>Google 翻譯／MyMemory</dt><dd>要翻譯的英文段落、摘要、標題，以及外部搜尋時輸入的中文關鍵字。可在下方關閉，改用瀏覽器內建翻譯。</dd></div>
+    <div><dt>Google Firebase</dt><dd>登入資訊（Email、名稱）與同步的書庫資料。</dd></div>
+    <div><dt>不會送出</dt><dd>你的筆記、螢光筆重點、PDF 內容（除了上面說的翻譯段落和共用專案）都不會送到其他地方。網站沒有廣告與追蹤程式。</dd></div></dl>`],
+  copy: ['著作權與分享 PDF 的注意事項', `<p class="notice">${icon('info')}<span>以下是一般性說明，不是法律意見。有疑問請洽學校圖書館或智財單位。</span></p>
+    <dl class="info help-dl">
+    <div><dt>書目資料</dt><dd>標題、作者、期刊、年份、DOI 屬於事實資訊，可以自由使用與引用。</dd></div>
+    <div><dt>論文摘要</dt><dd>摘要的著作權屬於作者或出版社，網站顯示摘要只供你判斷是否閱讀，請不要整段複製當成自己的文字。</dd></div>
+    <div><dt>免費全文 PDF</dt><dd>來自開放取用（Open Access）來源，多為 CC-BY 等允許散布的授權，使用時請保留作者與出處。</dd></div>
+    <div><dt>從學校資料庫下載的 PDF</dt><dd>授權通常只限本校個人研究使用。<b>不要分享到小組共用專案</b>，請組員各自從圖書館下載；或關閉「自動分享 PDF 給組員」，只共享書目與引用。</dd></div>
+    <div><dt>翻譯與引用</dt><dd>機器翻譯的全文只供自己閱讀，不要公開散布。寫作時引用原文要加引號並附出處與頁碼（網站的「引用」功能會自動產生 APA 格式），改寫也要註明出處。</dd></div></dl>`],
+  lic: ['資料來源與開放原始碼授權', `<dl class="info help-dl">
+    <div><dt>OpenAlex</dt><dd>論文書目資料，CC0 公眾領域授權（openalex.org）。</dd></div>
+    <div><dt>CrossRef</dt><dd>DOI 書目資料（crossref.org），依其公開 API 使用規範。</dd></div>
+    <div><dt>PDF.js</dt><dd>Mozilla 的 PDF 閱讀元件，Apache License 2.0，授權全文見網站 vendor/pdfjs-LICENSE.txt。</dd></div>
+    <div><dt>Firebase</dt><dd>Google 提供的登入與雲端資料庫服務，依 Google 服務條款使用。</dd></div>
+    <div><dt>翻譯服務</dt><dd>Google 翻譯、MyMemory（translated.net）、瀏覽器內建翻譯。免費翻譯介面僅供個人與學術用途。</dd></div>
+    <div><dt>頭像與圖示</dt><dd>網站自行繪製的 SVG 圖案；期刊封面是依期刊名稱自動產生的色塊，不是出版社的封面圖。</dd></div>
+    <div><dt>本網站</dt><dd>LitSearch AI 原始碼放在 GitHub（github.com/Judy7113/litsearch）。</dd></div></dl>`],
+  note: ['使用注意事項', `<dl class="info help-dl">
+    <div><dt>機器翻譯</dt><dd>中文翻譯、外部搜尋的中文轉英文關鍵字都是機器翻譯，可能有錯（例如專有名詞），寫作前請人工確認。</dd></div>
+    <div><dt>重點速讀</dt><dd>從英文摘要依句型自動擷取，規則式、不是 AI 生成，可能漏掉或誤判，請以原文為準。</dd></div>
+    <div><dt>APA 格式與頁碼</dt><dd>作者姓名由原始資料自動解析；引用的頁碼依期刊起始頁推算。投稿或繳交前請人工核對。</dd></div>
+    <div><dt>匯入 PDF 的書目</dt><dd>找不到 DOI 的檔案會標「書目待確認」，請到文獻頁按「編輯書目」修正。</dd></div>
+    <div><dt>推薦</dt><dd>推薦依文字相似度與你的興趣計算，只是參考，不代表論文品質。</dd></div></dl>`],
+};
+function legalSheet(k) { const x = LEGAL[k]; if (x) openSheet(`<h3>${x[0]}</h3>${x[1]}`); }
 
 /* ================= 外部探索：中文關鍵字 ================= */
 function extResultsHtml() {
@@ -2147,6 +2199,10 @@ document.addEventListener('click', ev => {
     case 'int-del': { const p = prefOf(); p.kw = p.kw.filter(x => x.zh !== v); p.updated = Date.now(); saveState(); refreshInterest(); break; }
     case 'live-add': { const a = ui.live && ui.live.items[+v]; if (a) { const n = addCustom({ ...a, tz: a.tz }); if (n) render(); } break; }
     case 'rd-look': closeMenu(); rdLookSheet(); break;
+    case 'legal': legalSheet(v); break;
+    case 'pv-tr': S.tr = S.tr === 'builtin' ? 'google' : 'builtin'; builtin = null; saveState(); render(); toast(S.tr === 'google' ? '改用 Google 翻譯' : '改用瀏覽器內建翻譯（不外傳）'); break;
+    case 'pv-live': { const p = prefOf(); p.live = p.live === false; p.updated = Date.now(); saveState(); ui.live = null; render(); toast(p.live ? '已開啟：依興趣上網找新論文' : '已關閉：不再把興趣關鍵字送到 OpenAlex'); break; }
+    case 'pv-share': S.sharePdf = S.sharePdf === false; saveState(); render(); { const ts = $('#sheet .team-sheet'); if (ts && !$('#sheetWrap').hidden) teamSheet(ts.dataset.pid); } toast(S.sharePdf ? '已開啟自動分享 PDF 給組員' : '已關閉：PDF 只留在自己電腦'); break;
     case 'rd-eye': { const p = rdpOf(); if (p.theme === 'green') p.theme = p.prev && p.prev !== 'green' ? p.prev : 'white'; else { p.prev = p.theme; p.theme = 'green'; } p.updated = Date.now(); saveState(); applyRdp(); t.setAttribute('aria-pressed', p.theme === 'green'); toast(p.theme === 'green' ? '已開啟護眼模式' : '已關閉護眼模式'); break; }
     case 'rdp': { const p = rdpOf(); const f = t.dataset.f; if (f === 'size') p.size = Math.max(12, Math.min(26, p.size + (+v))); else if (f === 'lh') p.lh = +v; else p[f] = v; p.updated = Date.now(); saveState(); applyRdp(); document.querySelectorAll('.rdp-box').forEach(b => { b.innerHTML = rdpHtml(); }); break; }
     case 'import-pdf': importSheet(v || ''); break;
