@@ -792,3 +792,16 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 :root[data-rdt="sepia"] .rd-page canvas, :root[data-rdt="paper"] .rd-page canvas { filter: sepia(.22) brightness(.97); }
 .rd-eye[aria-pressed="true"] { background: #dfeedd; color: #2a6a33; }
 :root.dark .rd-eye[aria-pressed="true"] { background: #23402a; color: #9ad7a5; }
+
+/* ===== 引用句子 ===== */
+.qt-list .opt b { font-size: 14px; }
+.qt-text { display: block; white-space: pre-wrap; word-break: break-word; font-size: 13.5px; color: var(--text); margin-top: 3px; line-height: 1.6; }
+.qt-ref { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+.qt-ref small, .qt-save small { display: block; color: var(--text-2); font-size: 12.5px; }
+.qt-ref p { margin: 4px 0 0; padding-left: 2em; text-indent: -2em; font-size: 13.5px; line-height: 1.6; }
+.qt-save { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.qt-items { display: flex; flex-direction: column; gap: 10px; }
+.qt-item { padding: 14px 16px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); }
+.qt-item p { margin: 0 0 4px; font-size: 14.5px; line-height: 1.65; }
+.qt-item p.zh { color: var(--text-2); font-size: 13.5px; }
+.qt-item .item-acts { margin-top: 6px; }
