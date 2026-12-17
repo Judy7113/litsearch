@@ -1618,7 +1618,7 @@ function guideHtml() {
     ['閱讀器', [
       ['三種看法', '「原文頁面」看 PDF 原樣（可放大縮小）、「中英對照」英文下面接中文、「只看中文」。點段落就翻譯，或開「自動翻譯」。'],
       ['螢光筆與底線', '選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記，會同時翻譯；點已標記的文字可移除或複製。'],
-      ['引用句子（照搬原句）', '框選想引用的句子 → 按「引用」，會直接給你 APA 格式，例如 “原句” (Vaswani et al., 2017, p. 5998)，按「複製」貼到文章就好；也有敘述式和中文改寫（意譯）。按「存進專案」，這篇會自動加進專案的參考文獻列表，句子收在專案的「引用的句子」。頁碼是推算的，中文是機器翻譯，請人工確認。'],
+      ['引用句子（照搬原句）', '在任何看法（原文頁面、中英對照、只看中文）框選想引用的句子 → 按「引用」，會直接給你 APA 格式，例如 “原句” (Vaswani et al., 2017, p. 5998)，按「複製」貼到文章就好；也有敘述式和中文改寫（意譯）。按「存進專案」，這篇會自動加進專案的參考文獻列表，句子收在專案的「引用的句子」。頁碼是推算的，中文是機器翻譯，請人工確認。'],
       ['備註與筆記', '標記後按「加備註」在右邊寫筆記，有備註的重點會出現 ✎。右側「筆記與重點」上方可寫整篇的筆記，自動儲存，匯出時會一起帶出。'],
       ['閱讀外觀與護眼', '「Aa」調整主題顏色（白、米白、復古、護眼、淡藍、夜間）、字體（明體、黑體、楷體）、字的大小與行距；「護眼」一鍵切換柔和綠底並調暗原文頁面。'],
       ['翻譯引擎', '「設定 → 語言」可選 Google 翻譯（較準，文字會送到 Google，忙碌時自動改用 MyMemory）或瀏覽器內建翻譯（不外傳）。中文為機器翻譯，請人工確認。'],
@@ -1696,6 +1696,21 @@ function rdSetPage(p) {
   RD.cur = p; const el = $('#rdPg'); if (el) el.textContent = `${p} / ${RD.n} 頁`;
   const e = S.lib[RD.id]; if (e && e.readPage !== p) { e.readPage = p; if (e.status === 'want' || !e.status) e.status = 'reading'; clearTimeout(RD.st); RD.st = setTimeout(saveState, 800); }
 }
+// 原文頁面上疊一層透明文字，才能框選、引用、翻譯
+async function textLayer(page, vp, el) {
+  const tc = await page.getTextContent(); if (!el.isConnected) return;
+  const tl = document.createElement('div'); tl.className = 'tl'; el.appendChild(tl);
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  const spans = [];
+  tc.items.forEach(it => {
+    if (!it.str || !it.str.trim()) { if (it.hasEOL && spans.length) spans[spans.length - 1].sp.textContent += ' '; return; }
+    const tx = mul(vp.transform, it.transform); const fh = Math.hypot(tx[2], tx[3]); if (fh < 2) return;
+    const sp = document.createElement('span'); sp.textContent = it.str + (it.hasEOL ? ' ' : '');
+    sp.style.cssText = `left:${tx[4]}px;top:${tx[5] - fh}px;font-size:${fh}px`;
+    tl.appendChild(sp); spans.push({ sp, w: it.width * vp.scale });
+  });
+  spans.forEach(({ sp, w }) => { const ow = sp.getBoundingClientRect().width; if (ow > 0 && w > 0) sp.style.transform = `scaleX(${w / ow})`; });
+}
 async function rdRender() {
   const body = $('#rdBody'); if (!body || !RD.pdf) return;
   if (RD.io) RD.io.disconnect(); if (RD.tio) RD.tio.disconnect();
@@ -1716,6 +1731,7 @@ async function rdRender() {
       const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr);
       el.prepend(cv);
       await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+      textLayer(page, vp, el).catch(() => {});
     }), { root: body, rootMargin: '600px 0px', threshold: [0, 0.3] });
     body.querySelectorAll('.rd-page').forEach(el => RD.io.observe(el));
     const target = body.querySelector(`.rd-page[data-p="${startPage}"]`); if (target) body.scrollTop = target.offsetTop - 16;
@@ -1835,12 +1851,13 @@ function onSelection() {
   const text = normT(sel.toString()); if (text.length < 3 || text.length > 2000) return;
   const a = sel.anchorNode && (sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement);
   const f = sel.focusNode && (sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement);
-  if (!a || !a.closest('.rd-text')) return;
+  const onPage = a && a.closest('.rd-page .tl');
+  if (!a || !(a.closest('.rd-text') || onPage)) return;
   const pa = a.closest('.para'), pf = f && f.closest('.para');
   const inEn = pa && pa === pf && a.closest('.en') && f.closest('.en') && pa.querySelector('.en').textContent.includes(text);
-  POP = { text, p: pa ? +pa.dataset.p : 0, canHl: !!inEn, zh: null };
+  POP = { text, p: onPage ? +a.closest('.rd-page').dataset.p : pa ? +pa.dataset.p : 0, canHl: !!inEn, zh: null };
   const ctx = POP;
-  const pop = showPop(sel.getRangeAt(0).getBoundingClientRect(), `<div class="sp-acts">${inEn ? `<span>劃重點</span>${Object.entries(HLC).map(([c, n]) => `<button class="sw hl-${c}" data-hlc="${c}" aria-label="${n}螢光筆"></button>`).join('')}<span class="sep"></span>` : pa && pa !== pf ? '<span>請在同一段內選取才能劃重點</span><span class="sep"></span>' : ''}<button data-sp="quote">引用</button><button data-sp="copy">複製</button></div><div class="sp-tr">翻譯中…</div>`);
+  const pop = showPop(sel.getRangeAt(0).getBoundingClientRect(), `<div class="sp-acts">${inEn ? `<span>劃重點</span>${Object.entries(HLC).map(([c, n]) => `<button class="sw hl-${c}" data-hlc="${c}" aria-label="${n}螢光筆"></button>`).join('')}<span class="sep"></span>` : pa && pa !== pf ? '<span>請在同一段內選取才能劃重點</span><span class="sep"></span>' : ''}<button data-sp="quote">${icon('quote')}引用</button><button data-sp="copy">複製</button></div><div class="sp-tr">翻譯中…</div>`);
   popTranslate(pop, text, ctx);
 }
 document.addEventListener('selectionchange', () => { clearTimeout(selTimer); selTimer = setTimeout(onSelection, 450); });

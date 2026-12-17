@@ -805,3 +805,10 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .qt-item p { margin: 0 0 4px; font-size: 14.5px; line-height: 1.65; }
 .qt-item p.zh { color: var(--text-2); font-size: 13.5px; }
 .qt-item .item-acts { margin-top: 6px; }
+
+/* 原文頁面的可選取文字層 */
+.rd-page .tl { position: absolute; inset: 0; overflow: hidden; line-height: 1; z-index: 2; }
+.rd-page .tl span { position: absolute; white-space: pre; color: transparent; transform-origin: 0 0; cursor: text; font-family: sans-serif; }
+.rd-page .tl ::selection { background: rgba(0, 110, 255, .28); color: transparent; }
+.sel-pop [data-sp="quote"] { display: inline-flex; align-items: center; gap: 4px; background: color-mix(in srgb, var(--bg) 18%, transparent); padding: 3px 10px; border-radius: 999px; }
+.sel-pop [data-sp="quote"] .i { width: 14px; height: 14px; }
