@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="LitSearch">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<link rel="stylesheet" href="styles.css?v=20">
+<link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
 <div class="shell">
@@ -24,7 +24,7 @@
     <button class="side-search" data-action="palette"><span class="i" data-i="search"></span><span>搜尋</span><kbd>Ctrl K</kbd></button>
     <nav class="side-nav" id="sideNav"></nav>
     <div class="side-foot">
-      <a class="acct-chip" id="acctChip" href="#/account"></a>
+      <button class="acct-chip" id="acctChip" data-action="acct-menu" aria-haspopup="menu" aria-expanded="false"></button>
       <button class="ghost-btn" id="installBtn" data-action="install" hidden><span class="i" data-i="download"></span><span>安裝 App</span></button>
       <button class="ghost-btn" data-action="theme"><span class="i" data-i="moon"></span><span>深色模式</span></button>
     </div>
@@ -62,9 +62,9 @@
 <div class="reader" id="reader" role="dialog" aria-modal="true" aria-label="PDF 閱讀器" hidden></div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="firebase-config.js?v=20"></script>
-<script src="data.js?v=20"></script>
-<script src="weekly.js?v=20" onerror="window.LS_WEEKLY=null"></script>
-<script src="app.js?v=20"></script>
+<script src="firebase-config.js?v=21"></script>
+<script src="data.js?v=21"></script>
+<script src="weekly.js?v=21" onerror="window.LS_WEEKLY=null"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

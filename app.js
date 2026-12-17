@@ -50,6 +50,13 @@ const P = {
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
   arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17v.5"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
 };
 const icon = (n, cls = '') => `<span class="i ${cls}"><svg viewBox="0 0 24 24">${P[n] || P.more}</svg></span>`;
 const starSvg = f => `<svg viewBox="0 0 24 24" fill="${f ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="${P.star.match(/d="([^"]+)"/)[1]}"/></svg>`;
@@ -105,7 +112,7 @@ function loadState(key = GUEST) {
       for (const id in seed) S.lib[id] = { saved: true, status: seed[id].status, rating: seed[id].rating, note: seed[id].note, tags: [], updated: Date.now() };
     }
   }
-  S.lib ||= {}; S.custom ||= []; S.history ||= []; S.compare ||= []; S.tr ||= 'google';
+  S.lib ||= {}; S.custom ||= []; S.proj ||= []; S.history ||= []; S.compare ||= []; S.tr ||= 'google';
   S.profile ||= { name: '', avatar: 0 };
   // PDF 檔存在這台電腦，不隨帳號同步
   try { S.pdfs = JSON.parse(localStorage.getItem(PDFKEY)) || S.pdfs || {}; } catch { S.pdfs = S.pdfs || {}; }
@@ -232,6 +239,7 @@ function item(a, opt = {}) {
   const acts = [];
   if (a.weekly) acts.push('<span class="badge warm">本週新論文</span>');
   if (a.ver) acts.push('<span class="badge ok" title="DOI 已與 OpenAlex 書目資料比對">書目已比對</span>');
+  else if (a.chk) acts.push('<span class="badge warn" title="從 PDF 檔名或內容猜的書目，請人工確認">書目待確認</span>');
   if (hasPdf(a.id)) acts.push('<span class="badge acc">PDF 已存</span>');
   else if (a.pdf) acts.push('<span class="badge">免費 PDF</span>');
   if (e.status) acts.push(`<span class="badge acc">${STATUS[e.status].name}</span>`);
@@ -330,13 +338,31 @@ function parseAuthors(au) {
   return out.filter(x => !/^(authors|unknown)$/i.test(x.last));
 }
 function volIssue(a) { const m = String(a.v || '').match(/^(\d+)\s*\((\d+)\)/); return m ? { vol: m[1], iss: m[2] } : { vol: a.v || '', iss: '' }; }
+function apaParts(a) {
+  const au = parseAuthors(a.au); const { vol, iss } = volIssue(a);
+  const names = au.map(x => x.cjk ? x.last : `${x.last}${x.init ? ', ' + x.init : ''}`);
+  const n = names.length <= 1 ? (names[0] || '') : names.length <= 20 ? names.slice(0, -1).join(', ') + ', & ' + names[names.length - 1] : names.slice(0, 19).join(', ') + ', … ' + names[names.length - 1];
+  return { au, n, y: a.y || 'n.d.', t: String(a.t || '').replace(/\.\s*$/, ''), j: a.j && a.j !== '未知來源' ? a.j : '', vol, iss, pages: (a.p || '').replace(/[–—-]/g, '–'), doi: a.doi ? `https://doi.org/${a.doi}` : (a.url || '') };
+}
+// Word 用：期刊名與卷號要斜體
+function apaHtml(a) {
+  const p = apaParts(a);
+  const src = p.j ? ` <i>${esc(p.j)}</i>${p.vol ? `, <i>${esc(p.vol)}</i>` : ''}${p.iss ? `(${esc(p.iss)})` : ''}${p.pages ? `, ${esc(p.pages)}` : ''}.` : '';
+  return p.n ? `${esc(p.n)} (${esc(p.y)}). ${esc(p.t)}.${src}${p.doi ? ' ' + esc(p.doi) : ''}` : `${esc(p.t)}. (${esc(p.y)}).${src}${p.doi ? ' ' + esc(p.doi) : ''}`;
+}
+const apaSort = list => list.slice().sort((x, y) => cite(x, 'apa').localeCompare(cite(y, 'apa'), 'en', { sensitivity: 'base' }));
 function cite(a, fmt) {
   const au = parseAuthors(a.au); const { vol, iss } = volIssue(a);
   const doi = a.doi ? `https://doi.org/${a.doi}` : (a.url || ''); const pages = (a.p || '').replace(/[–—]/g, '–');
   if (fmt === 'apa') {
-    const names = au.map(x => x.cjk ? x.last : `${x.last}${x.init ? ', ' + x.init : ''}`);
-    const n = names.length <= 1 ? (names[0] || '') : names.length <= 20 ? names.slice(0, -1).join(', ') + ', & ' + names[names.length - 1] : names.slice(0, 19).join(', ') + ', … ' + names[names.length - 1];
-    return `${n} (${a.y || 'n.d.'}). ${a.t}. ${a.j}${vol ? `, ${vol}` : ''}${iss ? `(${iss})` : ''}${pages ? `, ${pages}` : ''}. ${doi}`.replace(/\s+\./g, '.').trim();
+    const p = apaParts(a);
+    const src = p.j ? ` ${p.j}${p.vol ? `, ${p.vol}` : ''}${p.iss ? `(${p.iss})` : ''}${p.pages ? `, ${p.pages}` : ''}.` : '';
+    return (p.n ? `${p.n} (${p.y}). ${p.t}.${src}` : `${p.t}. (${p.y}).${src}`) + (p.doi ? ' ' + p.doi : '');
+  }
+  if (fmt === 'apa-in') {
+    const L = au.map(x => x.last); const y = a.y || 'n.d.';
+    const n = !L.length ? `"${String(a.t || '').split(/\s+/).slice(0, 4).join(' ')}"` : L.length === 1 ? L[0] : L.length === 2 ? `${L[0]} & ${L[1]}` : `${L[0]} et al.`;
+    return `(${n}, ${y})`;
   }
   if (fmt === 'mla') {
     let n = '';
@@ -367,7 +393,8 @@ function exportList(list, fmt) {
   const stamp = today();
   if (fmt === 'bibtex') download(`litsearch-${stamp}.bib`, list.map(a => cite(a, 'bibtex')).join('\n\n'), 'application/x-bibtex');
   else if (fmt === 'ris') download(`litsearch-${stamp}.ris`, list.map(a => cite(a, 'ris')).join('\n\n'), 'application/x-research-info-systems');
-  else if (fmt === 'apa') download(`litsearch-${stamp}-APA.txt`, list.map(a => cite(a, 'apa')).sort().join('\n\n'));
+  else if (fmt === 'apa') download(`litsearch-${stamp}-APA.txt`, apaSort(list).map(a => cite(a, 'apa')).join('\n\n'));
+  else if (fmt === 'word') download(`litsearch-${stamp}-APA.doc`, wordDoc(list), 'application/msword');
   else if (fmt === 'csv') {
     const cols = ['標題', '中文標題', '作者', '年份', '期刊', '卷期', '頁碼', 'DOI', '分類', '原始主題', '研究方法', '免費全文', 'PDF 連結', '閱讀狀態', '評分', '標籤', '筆記', 'PDF 重點', '連結'];
     const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
@@ -521,6 +548,8 @@ function mergeState(dst, src) {
   if (!dst.compare.length && src.compare) dst.compare = src.compare.slice(0, 4);
   if (!dst.theme && src.theme) dst.theme = src.theme;
   dst.hide = { ...(src.hide || {}), ...(dst.hide || {}) };
+  dst.proj ||= [];
+  (src.proj || []).forEach(p => { const i = dst.proj.findIndex(x => x.id === p.id); if (i < 0) dst.proj.push(p); else if ((p.updated || 0) > (dst.proj[i].updated || 0)) dst.proj[i] = p; });
 }
 async function pullCloud() {
   const { F, db } = AUTH.fb; const u = AUTH.user;
@@ -545,7 +574,7 @@ function schedulePush() { if (!AUTH.user || !AUTH.fb) return; clearTimeout(pushT
 async function pushNow() {
   if (!AUTH.user || !AUTH.fb) return;
   const { F, db } = AUTH.fb;
-  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {} });
+  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [] });
   try { await F.setDoc(F.doc(db, 'users', AUTH.user.uid), { profile: AUTH.profile, data, updated: F.serverTimestamp() }); setSync('已同步 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })); }
   catch (e) { console.error(e); setSync('同步失敗：' + authMsg(e)); }
 }
@@ -641,6 +670,7 @@ const NAV = [
   { h: '#/explore', n: '外部探索', i: 'globe' },
   { h: '#/insights', n: '研究洞察', i: 'insight' },
   { h: '#/library', n: '我的書庫', i: 'book' },
+  { h: '#/projects', n: '專案', i: 'folder' },
 ];
 const TABS = ['#/today', '#/charts', '#/categories', '#/search', '#/library'];
 const DEF_F = () => ({ cat: 'all', year: 'all', j: 'all', oa: false, pdf: false, unread: false, zh: false, sort: 'rel' });
@@ -667,6 +697,8 @@ function render() {
     else if (r === 'category') { [title, html] = pageCategory(parts[1]); back = true; }
     else if (r === 'search') { if (changed && qs.has('pdf')) { ui.f = DEF_F(); ui.f.pdf = true; ui.q = ''; } [title, html] = pageSearch(); }
     else if (r === 'library') [title, html] = pageLibrary();
+    else if (r === 'projects') [title, html] = pageProjects();
+    else if (r === 'project') { [title, html] = pageProject(decodeURIComponent(parts[1] || '')); back = true; }
     else if (r === 'explore') [title, html] = pageExplore();
     else if (r === 'insights') [title, html] = pageInsights();
     else if (r === 'compare') { [title, html] = pageCompare(); back = true; }
@@ -686,15 +718,15 @@ function render() {
 }
 function renderNav() {
   const r0 = parseHash().parts[0] || 'today';
-  const active = r0 === 'category' ? '#/categories' : r0 === 'article' ? null : '#/' + r0;
+  const active = r0 === 'category' ? '#/categories' : r0 === 'project' ? '#/projects' : r0 === 'article' ? null : '#/' + r0;
   const counts = {}; ALL.forEach(a => counts[a.cat] = (counts[a.cat] || 0) + 1);
   const libN = Object.values(S.lib).filter(e => e.saved).length;
   const { h } = parseHash();
-  let s = NAV.map(n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : ''}</a>`).join('');
+  let s = NAV.map(n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : n.h === '#/projects' && S.proj.length ? `<span class="cnt">${S.proj.length}</span>` : ''}</a>`).join('');
   s += '<div class="sec">分類</div>' + Object.entries(CATS).filter(([k]) => counts[k]).map(([k, c]) => `<a class="nav-item ${h === '#/category/' + k ? 'on' : ''}" href="#/category/${k}"><span class="nav-dot" style="--tone:${c.tone}"></span><span>${c.name}</span><span class="cnt">${counts[k]}</span></a>`).join('');
   $('#sideNav').innerHTML = s;
   const m = me(); const ac = $('#acctChip');
-  if (ac) { ac.innerHTML = `${avatar(m.avatar, 30)}<span><b>${esc(m.guest && !S.profile.name ? (AUTH.enabled ? '登入／註冊' : '訪客') : m.name)}</b><small>${m.guest ? (AUTH.enabled ? '同步你的書庫' : '訪客模式') : '已登入'}</small></span>`; ac.classList.toggle('on', r0 === 'account'); }
+  if (ac) { ac.innerHTML = `${avatar(m.avatar, 30)}<span><b>${esc(m.guest && !S.profile.name ? (AUTH.enabled ? '登入／註冊' : '訪客') : m.name)}</b><small>${m.guest ? (AUTH.enabled ? '同步你的書庫' : '訪客模式') : '已登入'}</small></span>`; ac.classList.toggle('on', r0 === 'account'); ac.setAttribute('aria-expanded', !!$('.menu-pop')); }
   $('#tabbar').innerHTML = TABS.map(t => { const n = NAV.find(x => x.h === t); return `<a class="tab ${active === t ? 'on' : ''}" href="${t}">${icon(n.i)}<span>${({ '排行榜': '排行', '我的書庫': '書庫' })[n.n] || n.n}</span></a>`; }).join('');
 }
 function renderCmpBar() {
@@ -852,12 +884,14 @@ function pageArticle(id) {
   let h = `<div class="app-hero">${cover(a, 'lg', false)}
     <div class="app-hero-main"><h2>${esc(mainTitle(a))}</h2>${a.tz ? `<p class="zh" lang="en">${esc(a.t)}</p>` : ''}
       <p class="by">${esc(a.au || '作者未知')}</p>
-      <div class="item-acts" style="margin-top:10px">${a.ver ? '<span class="badge ok">書目已比對</span>' : ''}${a.top ? '<span class="badge">十大 IS 期刊</span>' : ''}${e.status ? `<span class="badge acc">${STATUS[e.status].name}</span>` : ''}</div>
+      <div class="item-acts" style="margin-top:10px">${a.ver ? '<span class="badge ok">書目已比對</span>' : a.chk ? '<span class="badge warn">書目待確認：從 PDF 猜的，請按「編輯書目」核對</span>' : ''}${a.top ? '<span class="badge">十大 IS 期刊</span>' : ''}${e.status ? `<span class="badge acc">${STATUS[e.status].name}</span>` : ''}</div>
       <div class="hero-actions">${getBtn(a)}
         ${hasPdf(a.id) ? `<a class="btn dark" href="#/read/${esc(a.id)}">${icon('read')}閱讀</a>` : a.pdf ? `<button class="btn soft" data-action="pdf-save" data-id="${esc(a.id)}">${icon('download')}免費 PDF</button>` : ''}
         <button class="btn soft" data-action="compare" data-id="${esc(a.id)}">${icon('compare')}${inCmp(a.id) ? '已加入比較' : '加入比較'}</button>
         <button class="btn soft" data-action="open-cite">${icon('quote')}引用</button>
+        <button class="btn soft" data-action="pj-pick" data-id="${esc(a.id)}">${icon('folder')}${projOf(a.id).length ? `專案（${projOf(a.id).length}）` : '加入專案'}</button>
         <button class="btn plain" data-action="share" data-id="${esc(a.id)}">${icon('share')}分享</button>
+        ${a.custom ? `<button class="btn plain" data-action="edit-meta" data-id="${esc(a.id)}">${icon('edit')}編輯書目</button>` : ''}
         ${a.custom ? `<button class="btn danger" data-action="delete-custom" data-id="${esc(a.id)}">${icon('trash')}刪除</button>` : ''}
       </div></div></div>
   <div class="stats">
@@ -924,7 +958,7 @@ function pageLibrary() {
   const stat = (k, n, label, ic) => `<button class="lib-stat ${ui.libFilter === k ? 'on' : ''}" data-action="libFilter" data-v="${k}" data-k="lf-${k}" aria-pressed="${ui.libFilter === k}"><b>${n}</b><small>${icon(ic)}${label}</small></button>`;
   const fname = { all: '全部收藏', notes: '有筆記', pdf: '可閱讀的 PDF', ...Object.fromEntries(Object.entries(STATUS).map(([k, s]) => [k, s.name])) };
   let h = `<div class="page-head"><div><div class="eyebrow">個人</div><h2>我的書庫</h2></div>
-    <div class="hstack"><button class="btn soft" data-action="open-export">${icon('download')}匯出</button><button class="btn soft" data-action="open-backup">備份／還原</button></div></div>
+    <div class="hstack"><button class="btn" data-action="import-pdf">${icon('upload')}匯入 PDF</button><a class="btn soft" href="#/projects">${icon('folder')}專案</a><button class="btn soft" data-action="open-export">${icon('download')}匯出</button><button class="btn soft" data-action="open-backup">備份／還原</button></div></div>
   <div class="lib-stats">${stat('all', cnt.all, '全部', 'book')}${stat('pdf', cnt.pdf, 'PDF 可閱讀', 'read')}${stat('want', cnt.want, '想讀', 'bookmark')}${stat('reading', cnt.reading, '閱讀中', 'clock')}${stat('done', cnt.done, '已讀', 'check')}</div>
   <div class="mt"><div class="hstack small"><span class="muted">閱讀進度：已讀 ${cnt.done}／${cnt.all} 篇・${cnt.notes} 篇有筆記</span><span class="spacer"></span><b>${pct}%</b></div><div class="progress"><span style="width:${pct}%"></span></div></div>`;
   if (Object.keys(tags).length) h += `<div class="filters"><span class="small muted">標籤</span><button class="pill ${!ui.libTag ? 'on' : ''}" data-action="libTag" data-v="">全部</button>${Object.entries(tags).sort((a, b) => b[1] - a[1]).map(([t, n]) => `<button class="pill ${ui.libTag === t ? 'on' : ''}" data-action="libTag" data-v="${esc(t)}">#${esc(t)} <span class="muted">${n}</span></button>`).join('')}</div>`;
@@ -1040,7 +1074,15 @@ async function runDoi() {
   if (!id) { ext.err = '找不到 DOI 或 arXiv 編號。請貼上包含「10.xxxx/…」的連結。'; ext.preview = null; updateExt(); return; }
   ext.loading = true; ext.err = ''; ext.preview = null; updateExt();
   try {
-    let a = null;
+    const a = await lookupDoi(id.doi);
+    if (!a) throw new Error('OpenAlex 與 CrossRef 都查不到這個 DOI');
+    ext.preview = a;
+  } catch (e) { ext.err = e.message + '。請確認 DOI 正確，以及網路連線。'; }
+  ext.loading = false; updateExt();
+}
+async function lookupDoi(doi) {
+  {
+    let a = null; const id = { doi };
     const r0 = await fetch('https://api.openalex.org/works/doi:' + encodeURIComponent(id.doi));
     if (r0.ok) { a = fromOpenAlex(await r0.json()); a.topic = 'DOI 匯入'; }
     if (!a || !a.en) {
@@ -1051,10 +1093,9 @@ async function runDoi() {
         a = a ? { ...cr, ...a, en: a.en || cr.en } : cr;
       }
     }
-    if (!a) throw new Error('OpenAlex 與 CrossRef 都查不到這個 DOI');
-    a.cat = guessCat(a.t + ' ' + (a.en || '')); a.ja = abbrJ(a.j); ext.preview = a;
-  } catch (e) { ext.err = e.message + '。請確認 DOI 正確，以及網路連線。'; }
-  ext.loading = false; updateExt();
+    if (!a) return null;
+    a.cat = guessCat(a.t + ' ' + (a.en || '')); a.ja = abbrJ(a.j); return a;
+  }
 }
 function updateExt() { const el = $('#extResults'); if (!el) return; el.innerHTML = ui.ext === 'doi' ? doiHtml() : extResultsHtml(); hydrateIcons(); }
 
@@ -1139,12 +1180,244 @@ function pageAccount() {
     <form class="hstack" data-form="profile" style="max-width:520px"><input class="field" name="name" maxlength="40" value="${esc(m.guest ? S.profile.name : m.name)}" placeholder="你的名稱" style="flex:1" data-k="pname"><button class="btn" type="submit">儲存名稱</button></form>
     <div class="small muted" style="margin:18px 0 8px">頭像</div>
     <div class="av-pick big">${AVATARS.map((x, i) => `<button class="${m.avatar === i ? 'on' : ''}" data-action="pick-av" data-v="${i}" data-k="av-${i}" aria-pressed="${m.avatar === i}" title="${x[0]}">${avatar(i, 60)}<small>${x[0]}</small></button>`).join('')}</div></section>`;
+  h += `<section class="section">${secHead('偏好設定', '')}<div class="opt-list">
+    <button class="opt" data-action="theme">${icon('moon')}<div style="flex:1"><b>深色模式</b><small>目前：${document.documentElement.classList.contains('dark') ? '深色' : '淺色'}</small></div></button>
+    <button class="opt" data-action="menu-lang">${icon('translate')}<div style="flex:1"><b>語言與翻譯</b><small>介面繁體中文・翻譯引擎：${S.tr === 'builtin' ? '瀏覽器內建' : 'Google'}</small></div></button>
+    <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${S.proj.length} 個專案</small></div></a>
+    <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button>
+    <button class="opt" data-action="menu-help">${icon('help')}<div style="flex:1"><b>說明</b><small>匯入、專案、APA 與快捷鍵</small></div></button></div></section>`;
   h += installSection();
   if (!m.guest) h += `<section class="section">${secHead('帳號管理', '')}
     <div class="opt-list">${AUTH.user.providerData.some(p => p.providerId === 'password') ? `<button class="opt" data-action="reset-pw-me">${icon('lock')}<div><b>重設密碼</b><small>寄一封重設密碼的信到 ${esc(m.email)}</small></div></button>` : ''}
     <button class="opt" data-action="delete-account">${icon('trash')}<div><b style="color:var(--danger)">刪除帳號</b><small>刪除帳號與雲端書庫，無法復原</small></div></button></div></section>`;
   return ['我的帳號', h];
 }
+
+/* ================= 專案（像 Zotero 的資料夾：一篇文獻可放進多個專案） ================= */
+const projById = pid => S.proj.find(p => p.id === pid);
+const projOf = aid => S.proj.filter(p => p.items[aid] !== undefined);
+function projCreate(name, desc) {
+  const p = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e3).toString(36), name, desc: desc || '', folders: [], items: {}, created: Date.now(), updated: Date.now() };
+  S.proj.unshift(p); saveState(); toast('已建立專案'); return p;
+}
+function projAdd(pid, aid, fid) {
+  const p = projById(pid); if (!p) return;
+  p.items[aid] = fid && fid !== '_none' && p.folders.some(f => f.id === fid) ? fid : (p.items[aid] || '');
+  p.updated = Date.now(); const e = touch(aid); e.saved = true; if (!e.status) e.status = 'want';
+  saveState();
+}
+// 目前看的資料夾裡的文獻（匯出、引用都以這個範圍為準）
+function projList(pid, all) {
+  const p = projById(pid); if (!p) return [];
+  return Object.entries(p.items).filter(([, f]) => all || !ui.pjFolder || (ui.pjFolder === '_none' ? !f : f === ui.pjFolder)).map(([id]) => BYID.get(id)).filter(Boolean);
+}
+function pageProjects() {
+  let h = `<div class="page-head"><div><div class="eyebrow">整理</div><h2>專案</h2></div><div class="hstack"><button class="btn" data-action="pj-new">${icon('plus')}新增專案</button></div></div>
+  <p class="muted" style="margin:-6px 0 18px">把為同一篇論文、報告或計畫找的參考文獻放在一起，用資料夾分類，一鍵輸出 APA 參考文獻。</p>`;
+  if (!S.proj.length) return ['專案', h + `<div class="empty">${icon('folder')}<h4>還沒有專案</h4><p>例如建立「碩士論文第二章」「專利知識圖譜計畫」，再把書庫裡的文獻或電腦裡的 PDF 放進去。</p><p class="mt"><button class="btn" data-action="pj-new">${icon('plus')}建立第一個專案</button></p></div>`];
+  h += `<div class="pj-grid">${S.proj.slice().sort((a, b) => b.updated - a.updated).map(p => {
+    const arts = projList(p.id, true); const nPdf = arts.filter(a => hasPdf(a.id)).length;
+    return `<a class="pj-card" href="#/project/${esc(p.id)}"><div class="pj-covers">${arts.slice(0, 3).map(a => cover(a, 'sm', false)).join('') || `<span class="pj-ph">${icon('folder')}</span>`}</div>
+      <b>${esc(p.name)}</b>${p.desc ? `<small class="pj-desc">${esc(p.desc)}</small>` : ''}
+      <small>${arts.length} 篇・${p.folders.length} 個資料夾・${nPdf} 份 PDF</small><small class="muted">更新於 ${new Date(p.updated).toLocaleDateString('zh-TW')}</small></a>`;
+  }).join('')}</div>`;
+  return ['專案', h];
+}
+function pageProject(pid) {
+  const p = projById(pid);
+  if (!p) return ['找不到專案', `<div class="empty">${icon('folder')}<h4>找不到這個專案</h4><p><a href="#/projects">回到專案</a></p></div>`];
+  if (ui.pjFor !== pid) { ui.pjFor = pid; ui.pjFolder = ''; }
+  if (ui.pjFolder && ui.pjFolder !== '_none' && !p.folders.some(f => f.id === ui.pjFolder)) ui.pjFolder = '';
+  const all = projList(pid, true); const cnt = fid => Object.values(p.items).filter(f => fid === '_none' ? !f : f === fid).length;
+  const arts = apaSort(projList(pid));
+  const fname = !ui.pjFolder ? '全部文獻' : ui.pjFolder === '_none' ? '未分類' : p.folders.find(f => f.id === ui.pjFolder).name;
+  const pidE = esc(pid);
+  let h = `<div class="page-head"><div><div class="eyebrow">專案</div><h2>${esc(p.name)}</h2>${p.desc ? `<p class="muted" style="margin:4px 0 0">${esc(p.desc)}</p>` : ''}</div>
+    <div class="hstack"><button class="btn" data-action="pj-add-open" data-v="${pidE}">${icon('plus')}從書庫加入</button><button class="btn soft" data-action="import-pdf" data-v="${pidE}">${icon('upload')}匯入 PDF</button>
+    <button class="btn plain" data-action="pj-rename" data-v="${pidE}">${icon('edit')}重新命名</button><button class="btn danger" data-action="pj-del" data-v="${pidE}">${icon('trash')}刪除</button></div></div>
+  <div class="filters pj-folders"><button class="pill ${!ui.pjFolder ? 'on' : ''}" data-action="pj-folder" data-v="">全部 <span class="muted">${all.length}</span></button>
+    ${p.folders.map(f => `<button class="pill ${ui.pjFolder === f.id ? 'on' : ''}" data-action="pj-folder" data-v="${esc(f.id)}">${icon('folder')}${esc(f.name)} <span class="muted">${cnt(f.id)}</span></button>`).join('')}
+    ${p.folders.length ? `<button class="pill ${ui.pjFolder === '_none' ? 'on' : ''}" data-action="pj-folder" data-v="_none">未分類 <span class="muted">${cnt('_none')}</span></button>` : ''}
+    <button class="pill dashed" data-action="pj-folder-new" data-v="${pidE}">${icon('plus')}新資料夾</button>
+    ${ui.pjFolder && ui.pjFolder !== '_none' ? `<span class="spacer"></span><button class="btn plain" data-action="pj-folder-rename" data-v="${pidE}">重新命名資料夾</button><button class="btn plain" style="color:var(--danger)" data-action="pj-folder-del" data-v="${pidE}">刪除資料夾</button>` : ''}</div>`;
+  if (!all.length) return [p.name, h + `<div class="empty">${icon('folder')}<h4>專案還是空的</h4><p>按「從書庫加入」挑已收藏的文獻，或「匯入 PDF」把電腦裡下載好的論文直接放進來。</p></div>`];
+  const sel = (aid, cur) => `<select class="pj-sel" data-input="pj-move" data-pid="${pidE}" data-id="${esc(aid)}" aria-label="移到資料夾"><option value="">未分類</option>${p.folders.map(f => `<option value="${esc(f.id)}" ${cur === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}</select>`;
+  h += `<section class="section"><div class="sec-head"><div><h3>${esc(fname)}</h3><p>${arts.length} 篇・依 APA 作者字母排序</p></div></div>
+    ${arts.length ? `<div class="list">${arts.map(a => `<div class="pj-item">${item(a)}<div class="pj-bar">${icon('folder')}<span>資料夾</span>${sel(a.id, p.items[a.id])}<span class="spacer"></span><code class="pj-in">${esc(cite(a, 'apa-in'))}</code><button class="act" data-action="pj-remove" data-v="${pidE}" data-id="${esc(a.id)}">${icon('x')}移出專案</button></div></div>`).join('')}</div>`
+      : `<div class="empty"><h4>這個資料夾沒有文獻</h4><p>在文獻下方的「資料夾」選單把文獻移進來。</p></div>`}</section>`;
+  if (arts.length) h += `<section class="section"><div class="sec-head"><div><h3>參考文獻（APA 第 7 版）</h3><p>${esc(fname)}・${arts.length} 筆・作者姓名由原始資料自動解析，投稿前請人工確認</p></div></div>
+    <div class="hstack" style="margin-bottom:12px"><button class="btn" data-action="pj-copy-apa" data-v="${pidE}">${icon('copy')}複製（貼到 Word 保留斜體）</button>
+      <button class="btn soft" data-action="pj-export" data-fmt="word" data-v="${pidE}">${icon('download')}下載 Word</button>
+      <button class="btn soft" data-action="pj-export" data-fmt="ris" data-v="${pidE}">RIS（Zotero／EndNote）</button>
+      <button class="btn soft" data-action="pj-export" data-fmt="bibtex" data-v="${pidE}">BibTeX</button>
+      <button class="btn plain" data-action="pj-copy-in" data-v="${pidE}">${icon('quote')}複製文中引用</button></div>
+    <div class="ref-list">${arts.map(a => `<p>${apaHtml(a)}</p>`).join('')}</div></section>`;
+  return [p.name, h];
+}
+function projNewSheet(aid, pid) {
+  const p = pid && projById(pid);
+  openSheet(`<h3>${p ? '重新命名專案' : '新增專案'}</h3><p class="lead">${p ? '' : '例如「碩士論文第二章」「2027 E化競賽」。'}</p>
+  <form class="vstack" data-form="proj" ${p ? `data-pid="${esc(pid)}"` : ''} ${aid ? `data-aid="${esc(aid)}"` : ''}>
+    <input class="field" name="name" maxlength="60" placeholder="專案名稱" value="${p ? esc(p.name) : ''}" required>
+    <input class="field" name="desc" maxlength="120" placeholder="說明（選填）" value="${p ? esc(p.desc || '') : ''}">
+    <div class="sheet-actions"><button class="btn soft" type="button" data-action="close-sheet">取消</button><button class="btn" type="submit">${p ? '儲存' : '建立'}</button></div></form>`);
+  setTimeout(() => { const i = $('#sheet input[name=name]'); i && i.focus(); }, 40);
+}
+function projPickSheet(aid) {
+  const a = BYID.get(aid); if (!a) return;
+  openSheet(`<h3>加入專案</h3><p class="lead">${esc(mainTitle(a))}</p>
+  ${S.proj.length ? `<div class="opt-list">${S.proj.map(p => { const on = p.items[aid] !== undefined; return `<button class="opt" data-action="pj-toggle" data-v="${esc(p.id)}" data-id="${esc(aid)}" aria-pressed="${on}">${icon(on ? 'check' : 'folder')}<div><b>${esc(p.name)}</b><small>${on ? '已在這個專案（再按一次移出）' : Object.keys(p.items).length + ' 篇'}</small></div></button>`; }).join('')}</div>` : '<p class="muted">還沒有專案，先建立一個。</p>'}
+  <form class="hstack mt" data-form="proj" data-aid="${esc(aid)}"><input class="field" name="name" maxlength="60" placeholder="新專案名稱" style="flex:1"><button class="btn soft" type="submit">${icon('plus')}建立並加入</button></form>`);
+}
+function projAddList(pid) {
+  const p = projById(pid); if (!p) return '';
+  const q = (ui.pjQ || '').trim().toLowerCase();
+  const saved = Object.entries(S.lib).filter(([id, e]) => e.saved && BYID.get(id)).map(([id]) => BYID.get(id))
+    .filter(a => !q || [a.t, a.tz, a.au, a.j, a.y].join(' ').toLowerCase().includes(q));
+  if (!saved.length) return `<p class="muted">${q ? '書庫裡找不到符合的文獻。' : '書庫還是空的。先在任何文獻按「取得」，或用「匯入 PDF」。'}</p>`;
+  return saved.slice(0, 60).map(a => `<div class="row">${cover(a, 'sm', false)}<div class="row-main"><div class="row-title">${esc(mainTitle(a))}</div><div class="row-sub">${esc(a.j)} · ${a.y || '—'}</div></div>
+    ${p.items[a.id] !== undefined ? '<span class="badge ok">已加入</span>' : `<button class="btn soft" data-action="pj-add" data-v="${esc(pid)}" data-id="${esc(a.id)}">加入</button>`}</div>`).join('');
+}
+function projAddSheet(pid) {
+  const p = projById(pid); ui.pjQ = '';
+  const fo = ui.pjFolder && ui.pjFolder !== '_none' ? p.folders.find(f => f.id === ui.pjFolder) : null;
+  openSheet(`<h3>從書庫加入</h3><p class="lead">加入「${esc(p.name)}」${fo ? `的資料夾「${esc(fo.name)}」` : ''}</p>
+  <input class="field" data-input="pj-q" data-pid="${esc(pid)}" placeholder="搜尋書庫：標題、作者、期刊" autocomplete="off">
+  <div class="rows mt" id="pjAddList">${projAddList(pid)}</div>`);
+}
+function folderSheet(pid, fid) {
+  const f = fid && projById(pid).folders.find(x => x.id === fid);
+  openSheet(`<h3>${f ? '重新命名資料夾' : '新資料夾'}</h3><p class="lead">例如「文獻探討」「研究方法」「待讀」。</p>
+  <form class="hstack" data-form="folder" data-pid="${esc(pid)}" ${f ? `data-fid="${esc(fid)}"` : ''}><input class="field" name="name" maxlength="40" value="${f ? esc(f.name) : ''}" placeholder="資料夾名稱" style="flex:1" required><button class="btn" type="submit">${f ? '儲存' : '建立'}</button></form>`);
+  setTimeout(() => { const i = $('#sheet input[name=name]'); i && i.focus(); }, 40);
+}
+function wordDoc(list) {
+  return `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8"><title>References</title>
+<style>body{font-family:"Times New Roman",serif;font-size:12pt}h1{font-size:12pt;font-weight:bold;text-align:center;margin:0 0 12pt}p{margin:0 0 0 .5in;text-indent:-.5in;line-height:200%}</style></head>
+<body><h1>References</h1>${apaSort(list).map(a => `<p>${apaHtml(a)}</p>`).join('\n')}</body></html>`;
+}
+async function copyRefs(list) {
+  if (!list.length) return toast('沒有文獻');
+  const sorted = apaSort(list);
+  const html = sorted.map(a => `<p style="margin:0 0 0 .5in;text-indent:-.5in;font-family:'Times New Roman';font-size:12pt;line-height:2">${apaHtml(a)}</p>`).join('');
+  const text = sorted.map(a => cite(a, 'apa')).join('\n\n');
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); toast(`已複製 ${sorted.length} 筆參考文獻`); }
+  catch { copyText(text, `已複製 ${sorted.length} 筆（純文字）`); }
+}
+
+/* ================= 匯入電腦裡的 PDF ================= */
+function importSheet(pid) {
+  const p = pid && projById(pid);
+  openSheet(`<h3>匯入 PDF</h3><p class="lead">把已經下載好的論文放進${p ? `專案「${esc(p.name)}」和` : ''}書庫。可以一次選很多個。</p>
+  <label class="drop big" data-drop="__new" ${p ? `data-pid="${esc(pid)}"` : ''}>${icon('upload')}<br><b>把 PDF 拖到這裡，或點此選擇檔案</b><br><small>會自動找出 DOI，向 OpenAlex／CrossRef 查標題、作者、期刊、年份</small>
+    <input type="file" accept="application/pdf,.pdf" multiple data-input="pdf-new" ${p ? `data-pid="${esc(pid)}"` : ''} hidden></label>
+  <p class="notice mt">${icon('info')}<span>找不到 DOI 的檔案，會先用 PDF 內的標題或檔名建立，並標示「書目待確認」，請到文獻頁按「編輯書目」核對。PDF 只存在這台電腦的瀏覽器，不會上傳。</span></p>`);
+}
+async function pdfMeta(file) {
+  const lib = await ensurePdfJs();
+  const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  let info = {}; try { info = (await pdf.getMetadata()).info || {}; } catch {}
+  let text = '';
+  for (let i = 1; i <= Math.min(2, pdf.numPages); i++) { const tc = await (await pdf.getPage(i)).getTextContent(); text += tc.items.map(x => x.str).join(' ') + '\n'; }
+  pdf.destroy();
+  const blob = [info.Subject, info.Keywords, text].filter(Boolean).join(' ');
+  const d = blob.match(/\b10\.\d{4,9}\/[^\s"<>,;]+/); const ax = blob.match(/arXiv:\s?(\d{4}\.\d{4,5})/i);
+  return { doi: d ? d[0].replace(/[.)\]]+$/, '') : ax ? '10.48550/arXiv.' + ax[1] : null, title: String(info.Title || '').trim(), author: String(info.Author || '').trim() };
+}
+const fileTitle = n => n.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+async function importNewPdfs(files, pid) {
+  files = [...(files || [])]; if (!files.length) return;
+  closeSheet(); let ok = 0, chk = 0, bad = 0, last = null;
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i]; toast(`匯入中 ${i + 1}／${files.length}：${f.name}`, 120000);
+    try {
+      if (!(await isPdfBlob(f))) { bad++; continue; }
+      let m = {}; try { m = await pdfMeta(f); } catch (e) { console.warn(e); }
+      let o = null; if (m.doi) try { o = await lookupDoi(m.doi); } catch {}
+      if (!o) {
+        const goodT = m.title.length > 10 && !/^(untitled|microsoft word|document|paper|doi|\d)/i.test(m.title);
+        o = { t: goodT ? m.title : fileTitle(f.name), au: m.author, doi: m.doi, needCheck: true }; chk++;
+      }
+      o.topic = 'PDF 匯入';
+      let a = findExisting(o);
+      if (!a) { a = makeCustom(o); a.chk = !!o.needCheck; S.custom.unshift(a); rebuildIndex(); }
+      await storePdf(a.id, f, f.name);
+      if (pid) projAdd(pid, a.id, ui.pjFor === pid ? ui.pjFolder : '');
+      ok++; last = a;
+    } catch (e) { console.error(e); bad++; }
+  }
+  saveState(); rebuildIndex();
+  toast(`已匯入 ${ok} 篇${chk ? `（${chk} 篇書目待確認）` : ''}${bad ? `，${bad} 個檔案不是 PDF 或讀取失敗` : ''}`, 4500);
+  if (ok === 1 && !pid) go('#/article/' + last.id); else render();
+}
+
+/* ================= 編輯自行加入的書目 ================= */
+function metaSheet(id) {
+  const a = S.custom.find(x => x.id === id); if (!a) return;
+  const fld = (n, label, v, ph = '', type = 'text') => `<label class="fl"><span>${label}</span><input class="field" name="${n}" type="${type}" value="${esc(v ?? '')}" placeholder="${ph}"></label>`;
+  openSheet(`<h3>編輯書目</h3><p class="lead">APA 引用會用這裡的資料。有 DOI 的話，按「用 DOI 補齊」最準。</p>
+  <form class="form-grid" data-form="meta" data-id="${esc(id)}">
+    <div class="hstack" style="grid-column:1/-1">${fld('doi', 'DOI', a.doi, '10.xxxx/xxxxx')}<button class="btn soft" type="button" data-action="meta-doi" data-id="${esc(id)}" style="align-self:flex-end">用 DOI 補齊</button></div>
+    <div style="grid-column:1/-1">${fld('t', '英文標題', a.t)}</div>
+    <div style="grid-column:1/-1">${fld('tz', '中文標題（選填）', a.tz)}</div>
+    <div style="grid-column:1/-1">${fld('au', '作者（用逗號分隔，例如 Smith, J., Lee, K.）', a.au, 'Jane Smith, Kevin Lee')}</div>
+    ${fld('y', '年份', a.y, '2025', 'number')}${fld('j', '期刊／來源', a.j === '未知來源' ? '' : a.j)}
+    ${fld('v', '卷（期）', a.v, '12(3)')}${fld('p', '頁碼', a.p, '101–120')}
+    <div class="sheet-actions" style="grid-column:1/-1"><button class="btn soft" type="button" data-action="close-sheet">取消</button><button class="btn" type="submit">儲存</button></div></form>`);
+}
+async function metaFromDoi(id, btn) {
+  const inp = $('#sheet input[name=doi]'); const doi = (inp.value || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim();
+  if (!/^10\.\d{4,9}\//.test(doi)) return toast('請輸入正確的 DOI（10.xxxx/…）');
+  btn.disabled = true; btn.innerHTML = '<span class="spinner inline"></span> 查詢中…';
+  try {
+    const o = await lookupDoi(doi); if (!o) throw new Error('查不到這個 DOI');
+    const a = S.custom.find(x => x.id === id);
+    Object.assign(a, { t: o.t, au: o.au, y: o.y || null, j: o.j, ja: o.ja, v: o.v || null, p: o.p || null, doi: o.doi || doi, url: o.url || a.url, en: a.en || o.en || null, oa: a.oa || o.oa, cite: o.cite || 0, ver: true, chk: false, cat: a.cat === 'other' ? o.cat : a.cat });
+    saveState(); rebuildIndex(); closeSheet(); render(); toast('已用 DOI 補齊書目');
+  } catch (e) { btn.disabled = false; btn.textContent = '用 DOI 補齊'; toast(e.message + '，請確認網路與 DOI'); }
+}
+
+/* ================= 帳號選單 ================= */
+function closeMenu() { const m = $('.menu-pop'); if (m) m.remove(); const c = $('#acctChip'); if (c) c.setAttribute('aria-expanded', 'false'); }
+function acctMenu(anchor) {
+  closeMenu();
+  const m = me(); const r = anchor.getBoundingClientRect();
+  const row = (act, ic, label, v = '', extra = '') => `<button role="menuitem" data-action="${act}" ${v ? `data-v="${v}"` : ''}>${icon(ic)}<span>${label}</span>${extra}</button>`;
+  const el = document.createElement('div'); el.className = 'menu-pop'; el.setAttribute('role', 'menu');
+  el.innerHTML = `<div class="mp-head">${avatar(m.avatar, 34)}<div><b>${esc(m.name)}</b><small>${m.guest ? '訪客模式・資料存在這台電腦' : esc(m.email || '')}</small></div></div>
+    ${row('menu-go', 'gear', '設定', '#/account', '<kbd>Ctrl ,</kbd>')}
+    ${row('menu-go', 'folder', '我的專案', '#/projects')}
+    ${row('menu-lang', 'globe', '語言與翻譯')}
+    ${row('menu-help', 'help', '說明')}
+    <a role="menuitem" href="https://github.com/Judy7113/litsearch/issues/new" target="_blank" rel="noopener">${icon('chat')}<span>傳送意見回饋</span><small>GitHub</small></a>
+    <hr>${isStandalone() ? '' : row('menu-install', 'download', '安裝成 App')}
+    <hr>${m.guest ? row('menu-login', 'user', AUTH.enabled ? '登入／註冊' : '登入（尚未開啟）') : row('menu-logout', 'logout', '登出')}`;
+  document.body.appendChild(el);
+  const w = 272; el.style.width = w + 'px';
+  el.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + 'px';
+  if (r.top > innerHeight / 2) el.style.bottom = (innerHeight - r.top + 8) + 'px'; else el.style.top = (r.bottom + 8) + 'px';
+  anchor.setAttribute('aria-expanded', 'true');
+  hydrateIcons(); const f = el.querySelector('button'); f && f.focus();
+}
+function langSheet() {
+  openSheet(`<h3>語言與翻譯</h3><p class="lead">介面目前提供繁體中文。英文論文可以在閱讀器與摘要翻譯成繁體中文。</p>
+  <div class="opt-list"><div class="opt">${icon('globe')}<div style="flex:1"><b>介面語言</b><small>繁體中文（台灣）</small></div>${icon('check')}</div>
+  <label class="opt">${icon('translate')}<div style="flex:1"><b>翻譯引擎</b><small>Google 較準，但文字會送到 Google；瀏覽器內建不外傳，但不是每個瀏覽器都有</small></div>
+    <select class="field" style="width:auto" data-input="tr-engine"><option value="google" ${S.tr !== 'builtin' ? 'selected' : ''}>Google 翻譯</option><option value="builtin" ${S.tr === 'builtin' ? 'selected' : ''}>瀏覽器內建</option></select></label></div>`);
+}
+function helpSheet() {
+  openSheet(`<h3>說明</h3><p class="lead">常用操作與快捷鍵</p>
+  <dl class="info help-dl">
+    <div><dt>匯入已下載的 PDF</dt><dd>書庫或專案頁按「匯入 PDF」，可一次拖進很多檔案。有 DOI 會自動補齊書目，沒有的標成「書目待確認」。</dd></div>
+    <div><dt>專案與資料夾</dt><dd>左邊選單「專案」→ 新增專案 → 用資料夾分類（如文獻探討、研究方法）。同一篇可放進多個專案。</dd></div>
+    <div><dt>APA 參考文獻</dt><dd>專案頁最下方：複製後貼到 Word 會保留斜體與首行凸排；也能下載 Word、RIS（Zotero／EndNote）、BibTeX。作者姓名是自動解析的，投稿前請人工確認。</dd></div>
+    <div><dt>閱讀與劃重點</dt><dd>PDF 閱讀器選取文字即可翻譯或標色，重點會收進筆記與匯出。</dd></div>
+    <div><dt>資料存在哪裡</dt><dd>收藏、筆記、專案登入後會同步到帳號；PDF 檔只存在這台電腦的瀏覽器。</dd></div>
+    <div><dt>快捷鍵</dt><dd><kbd>Ctrl K</kbd> 快速搜尋・<kbd>/</kbd> 搜尋頁・<kbd>Ctrl ,</kbd> 設定・<kbd>Esc</kbd> 關閉視窗</dd></div>
+  </dl>`);
+}
+document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') { ev.preventDefault(); closeMenu(); go('#/account'); } });
+window.addEventListener('resize', closeMenu);
 
 /* ================= 閱讀器 ================= */
 const RD = { id: null, pdf: null, mode: 'page', zoom: 1, n: 0, paras: null, io: null, tio: null, auto: false, cur: 1, token: 0 };
@@ -1359,14 +1632,14 @@ function exportSheet() {
   </div>`);
 }
 function backupSheet() {
-  openSheet(`<h3>備份與還原</h3><p class="lead">備份檔包含收藏、閱讀狀態、評分、標籤、筆記、自行加入的文獻與搜尋紀錄。PDF 檔案不含在內。</p>
+  openSheet(`<h3>備份與還原</h3><p class="lead">備份檔包含收藏、閱讀狀態、評分、標籤、筆記、專案、自行加入的文獻與搜尋紀錄。PDF 檔案不含在內。</p>
   <div class="opt-list">
     <button class="opt" data-action="backup">${icon('download')}<div><b>下載備份檔</b><small>litsearch-backup-${today()}.json</small></div></button>
     <label class="opt" style="cursor:pointer">${icon('upload')}<div><b>從備份檔還原</b><small>會與目前資料合併，相同文獻以備份檔為準</small></div><input type="file" accept="application/json,.json" data-input="restore" hidden></label>
   </div>`);
 }
 function citeSheet(a) {
-  openSheet(`<h3>引用這篇文獻</h3><p class="lead">${esc(a.t)}</p><div class="opt-list">${[['apa', 'APA 7'], ['mla', 'MLA 9'], ['chicago', 'Chicago'], ['bibtex', 'BibTeX'], ['ris', 'RIS']].map(([k, n]) => `<button class="opt" data-action="copy-fmt" data-v="${k}" data-id="${esc(a.id)}" style="align-items:flex-start">${icon('copy')}<div style="min-width:0"><b>${n}</b><small style="display:block;white-space:pre-wrap;word-break:break-word;font-family:${k === 'bibtex' || k === 'ris' ? 'ui-monospace,Consolas,monospace' : 'inherit'}">${esc(cite(a, k).slice(0, 240))}${cite(a, k).length > 240 ? '…' : ''}</small></div></button>`).join('')}</div>`);
+  openSheet(`<h3>引用這篇文獻</h3><p class="lead">${esc(a.t)}</p><div class="opt-list">${[['apa', 'APA 7'], ['apa-in', 'APA 文中引用'], ['mla', 'MLA 9'], ['chicago', 'Chicago'], ['bibtex', 'BibTeX'], ['ris', 'RIS']].map(([k, n]) => `<button class="opt" data-action="copy-fmt" data-v="${k}" data-id="${esc(a.id)}" style="align-items:flex-start">${icon('copy')}<div style="min-width:0"><b>${n}</b><small style="display:block;white-space:pre-wrap;word-break:break-word;font-family:${k === 'bibtex' || k === 'ris' ? 'ui-monospace,Consolas,monospace' : 'inherit'}">${esc(cite(a, k).slice(0, 240))}${cite(a, k).length > 240 ? '…' : ''}</small></div></button>`).join('')}</div>`);
 }
 
 /* ================= 快速搜尋 ================= */
@@ -1424,6 +1697,7 @@ function toggleCompare(id) {
   }
 }
 document.addEventListener('click', ev => {
+  if ($('.menu-pop') && !ev.target.closest('.menu-pop') && !ev.target.closest('[data-action="acct-menu"]')) closeMenu();
   const pal = ev.target.closest('[data-pal]');
   if (pal) { const it = palItems[+pal.dataset.pal]; closePalette(); it && it.run(); return; }
   const sw = ev.target.closest('.sel-pop [data-hlc]');
@@ -1462,6 +1736,33 @@ document.addEventListener('click', ev => {
     case 'reset-pw-me': AUTH.fb.A.sendPasswordResetEmail(AUTH.fb.auth, AUTH.user.email).then(() => toast('已寄出重設密碼信'), e => toast(authMsg(e))); break;
     case 'delete-account': openSheet(`<h3>刪除帳號？</h3><p class="lead">會刪除這個帳號，以及雲端上的收藏、筆記與閱讀紀錄，無法復原。這台電腦裡的 PDF 不受影響。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="delete-account-ok">刪除帳號</button></div>`); break;
     case 'delete-account-ok': (async () => { const { A, F, auth, db } = AUTH.fb; const u = AUTH.user; try { await F.deleteDoc(F.doc(db, 'users', u.uid)); await A.deleteUser(u); localStorage.removeItem('litsearch-u-' + u.uid); closeSheet(); toast('帳號已刪除'); go('#/today'); } catch (e) { closeSheet(); toast(authMsg(e), 4000); if (e.code === 'auth/requires-recent-login') pushNow(); } })(); break;
+    case 'acct-menu': $('.menu-pop') ? closeMenu() : acctMenu(t); break;
+    case 'menu-go': closeMenu(); go(v); break;
+    case 'menu-lang': closeMenu(); langSheet(); break;
+    case 'menu-help': closeMenu(); helpSheet(); break;
+    case 'menu-login': closeMenu(); if (AUTH.enabled) authSheet('login'); else go('#/account'); break;
+    case 'menu-logout': closeMenu(); AUTH.fb.A.signOut(AUTH.fb.auth).then(() => { toast('已登出'); go('#/today'); }); break;
+    case 'menu-install': closeMenu(); if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; updateInstallUi(); }); } else go('#/account'); break;
+    case 'import-pdf': importSheet(v || ''); break;
+    case 'pj-new': projNewSheet(id); break;
+    case 'pj-pick': projPickSheet(id); break;
+    case 'pj-toggle': { const p = projById(v); if (!p) break; if (p.items[id] !== undefined) { delete p.items[id]; p.updated = Date.now(); saveState(); } else projAdd(v, id); projPickSheet(id); if (parseHash().parts[0] === 'article') render(); break; }
+    case 'pj-add-open': projAddSheet(v); break;
+    case 'pj-add': projAdd(v, id, ui.pjFolder || ''); t.outerHTML = '<span class="badge ok">已加入</span>'; render(); break;
+    case 'pj-remove': { const p = projById(v); if (p) { delete p.items[id]; p.updated = Date.now(); saveState(); render(); toast('已移出專案（書庫裡仍保留）'); } break; }
+    case 'pj-folder': ui.pjFolder = v; render(); break;
+    case 'pj-folder-new': folderSheet(v); break;
+    case 'pj-folder-rename': folderSheet(v, ui.pjFolder); break;
+    case 'pj-folder-del': { const p = projById(v); const f = p && p.folders.find(x => x.id === ui.pjFolder); if (!f) break; openSheet(`<h3>刪除資料夾「${esc(f.name)}」？</h3><p class="lead">裡面的文獻不會刪除，會移到「未分類」。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="pj-folder-del-ok" data-v="${esc(v)}">刪除資料夾</button></div>`); break; }
+    case 'pj-folder-del-ok': { const p = projById(v); const fid = ui.pjFolder; p.folders = p.folders.filter(x => x.id !== fid); for (const k in p.items) if (p.items[k] === fid) p.items[k] = ''; p.updated = Date.now(); ui.pjFolder = ''; saveState(); closeSheet(); render(); break; }
+    case 'pj-rename': projNewSheet(null, v); break;
+    case 'pj-del': { const p = projById(v); openSheet(`<h3>刪除專案「${esc(p.name)}」？</h3><p class="lead">只刪除專案和資料夾分類；文獻、筆記與 PDF 仍留在書庫。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="pj-del-ok" data-v="${esc(v)}">刪除專案</button></div>`); break; }
+    case 'pj-del-ok': S.proj = S.proj.filter(p => p.id !== v); saveState(); closeSheet(); toast('已刪除專案'); go('#/projects'); break;
+    case 'pj-copy-apa': copyRefs(projList(v)); break;
+    case 'pj-export': exportList(projList(v), t.dataset.fmt); break;
+    case 'pj-copy-in': copyText(apaSort(projList(v)).map(a => cite(a, 'apa-in')).join('；'), '文中引用已複製'); break;
+    case 'edit-meta': metaSheet(id); break;
+    case 'meta-doi': metaFromDoi(id, t); break;
     case 'cmp-clear': S.compare = []; saveState(); if (parseHash().parts[0] === 'compare') render(); else { renderCmpBar(); document.querySelectorAll('.act[data-action="compare"].on').forEach(b => { b.classList.remove('on'); b.innerHTML = icon('compare') + '加入比較'; }); } break;
     case 'cmp-export': exportList(S.compare.map(i => BYID.get(i)).filter(Boolean), 'csv'); break;
     case 'note': ui.focusNote = true; go('#/article/' + id); break;
@@ -1505,7 +1806,7 @@ document.addEventListener('click', ev => {
     case 'open-backup': backupSheet(); break;
     case 'exp-scope': ui.expScope = v; t.parentElement.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === t)); break;
     case 'export': exportList(ui.expScope === 'all' ? ALL.slice().sort(byScore) : Object.entries(S.lib).filter(([i, e]) => e.saved && BYID.get(i)).map(([i]) => BYID.get(i)), v); closeSheet(); break;
-    case 'backup': download(`litsearch-backup-${today()}.json`, JSON.stringify({ app: 'LitSearch AI', exportedAt: new Date().toISOString(), lib: S.lib, custom: S.custom, history: S.history }, null, 2), 'application/json'); closeSheet(); break;
+    case 'backup': download(`litsearch-backup-${today()}.json`, JSON.stringify({ app: 'LitSearch AI', exportedAt: new Date().toISOString(), lib: S.lib, custom: S.custom, history: S.history, proj: S.proj }, null, 2), 'application/json'); closeSheet(); break;
     case 'ext': ui.ext = v; ext.err = ''; render(); break;
     case 'ext-term': ext.q = v; render(); runOpenAlex(); break;
     case 'ext-add': { const n = addCustom(ext.results[+v]); if (n) { updateExt(); renderNav(); } break; }
@@ -1524,7 +1825,8 @@ document.addEventListener('input', ev => {
   else if (k === 'note') {
     clearTimeout(noteTimer); const id = t.dataset.id; $('#saveHint').textContent = '儲存中…';
     noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; if (t.value) e.saved = true; saveState(); $('#saveHint').textContent = '已自動儲存 ' + new Date().toLocaleTimeString('zh-TW'); refreshGet(id); }, 400);
-  } else if (k.startsWith('ext.')) ext[k.slice(4)] = t.value;
+  } else if (k === 'pj-q') { ui.pjQ = t.value; const el = $('#pjAddList'); if (el) { el.innerHTML = projAddList(t.dataset.pid); hydrateIcons(); } }
+  else if (k.startsWith('ext.')) ext[k.slice(4)] = t.value;
 });
 document.addEventListener('compositionend', ev => { if (ev.target.dataset && ev.target.dataset.input === 'q') { ui.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(updateSearch, 60); } });
 document.addEventListener('change', ev => {
@@ -1535,6 +1837,8 @@ document.addEventListener('change', ev => {
   else if (k === 'ext.from' || k === 'ext.sort') { ext[k.slice(4)] = t.value; if (ext.q) runOpenAlex(); }
   else if (k === 'tr-engine') { S.tr = t.value; saveState(); builtin = null; document.querySelectorAll('.para').forEach(el => { if (el.dataset.tr !== 'q') { el.dataset.tr = ''; const z = el.querySelector('.zh'); z.hidden = true; z.textContent = ''; } }); toast(S.tr === 'google' ? '改用 Google 翻譯（文字會送到 Google）' : '改用瀏覽器內建翻譯（不外傳）'); }
   else if (k === 'pdf-file') importPdf(t.dataset.id, t.files[0]);
+  else if (k === 'pdf-new') importNewPdfs(t.files, t.dataset.pid || '');
+  else if (k === 'pj-move') { const p = projById(t.dataset.pid); if (p) { p.items[t.dataset.id] = t.value; p.updated = Date.now(); saveState(); render(); toast('已移動'); } }
   else if (k === 'restore') {
     const file = t.files[0]; if (!file) return;
     file.text().then(txt => {
@@ -1542,6 +1846,7 @@ document.addEventListener('change', ev => {
       Object.assign(S.lib, d.lib);
       (d.custom || []).forEach(c => { if (c && c.id && c.t && !S.custom.some(x => x.id === c.id)) S.custom.push(c); });
       if (Array.isArray(d.history)) S.history = [...new Set(d.history.concat(S.history))].slice(0, 8);
+      mergeState(S, { proj: d.proj || [] });
       saveState(); rebuildIndex(); closeSheet(); toast('已還原備份'); render();
     }).catch(e => toast('還原失敗：' + e.message));
   }
@@ -1550,7 +1855,7 @@ document.addEventListener('change', ev => {
   const d = ev.target.closest && ev.target.closest('[data-drop]'); if (!d) { if (type !== 'dragleave') ev.preventDefault(); return; }
   ev.preventDefault();
   d.classList.toggle('over', type === 'dragover');
-  if (type === 'drop') importPdf(d.dataset.drop, ev.dataTransfer.files[0]);
+  if (type === 'drop') { if (d.dataset.drop === '__new') importNewPdfs(ev.dataTransfer.files, d.dataset.pid || ''); else importPdf(d.dataset.drop, ev.dataTransfer.files[0]); }
 }));
 document.addEventListener('keydown', ev => {
   const t = ev.target;
@@ -1563,6 +1868,7 @@ document.addEventListener('keydown', ev => {
     if (ev.key === 'Enter') { ev.preventDefault(); const it = palItems[palSel]; closePalette(); it && it.run(); }
     return;
   }
+  if ($('.menu-pop') && ev.key === 'Escape') { closeMenu(); $('#acctChip').focus(); return; }
   if (!$('#sheetWrap').hidden && ev.key === 'Escape') { closeSheet(); return; }
   if (!$('#reader').hidden && ev.key === 'Escape') { $('[data-action="rd-close"]').click(); return; }
   if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') { ev.preventDefault(); openPalette(); return; }
@@ -1575,6 +1881,9 @@ document.addEventListener('submit', ev => {
   if (f === 'login') return doAuth(() => AUTH.fb.A.signInWithEmailAndPassword(AUTH.fb.auth, fd.email.trim(), fd.password), sb);
   if (f === 'register') { AUTH.pending = { name: fd.name.trim(), avatar: ui.pickAv || 0 }; return doAuth(async () => { const c = await AUTH.fb.A.createUserWithEmailAndPassword(AUTH.fb.auth, fd.email.trim(), fd.password); await AUTH.fb.A.updateProfile(c.user, { displayName: fd.name.trim() }); AUTH.fb.A.sendEmailVerification(c.user).catch(() => {}); }, sb); }
   if (f === 'profile') { const n = (fd.name || '').trim().slice(0, 40); if (AUTH.user) { AUTH.profile = { ...(AUTH.profile || {}), name: n || me().name }; rememberProfile(); pushNow(); } else { S.profile.name = n; saveState(); } render(); toast('已儲存'); return; }
+  if (f === 'proj') { const n = (fd.name || '').trim().slice(0, 60); if (!n) return toast('請輸入專案名稱'); if (ev.target.dataset.pid) { const p = projById(ev.target.dataset.pid); p.name = n; p.desc = (fd.desc || '').trim(); p.updated = Date.now(); saveState(); closeSheet(); render(); return; } const p = projCreate(n, (fd.desc || '').trim()); if (ev.target.dataset.aid) { projAdd(p.id, ev.target.dataset.aid); projPickSheet(ev.target.dataset.aid); render(); } else { closeSheet(); go('#/project/' + p.id); } return; }
+  if (f === 'folder') { const p = projById(ev.target.dataset.pid); const n = (fd.name || '').trim().slice(0, 40); if (!p || !n) return; if (ev.target.dataset.fid) p.folders.find(x => x.id === ev.target.dataset.fid).name = n; else { const fo = { id: 'f' + Date.now().toString(36), name: n }; p.folders.push(fo); ui.pjFolder = fo.id; } p.updated = Date.now(); saveState(); closeSheet(); render(); return; }
+  if (f === 'meta') { const a = S.custom.find(x => x.id === ev.target.dataset.id); if (!a) return; const doi = (fd.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim(); Object.assign(a, { t: fd.t.trim() || a.t, tz: fd.tz.trim() || null, au: fd.au.trim(), y: fd.y ? Number(fd.y) : null, j: fd.j.trim() || '未知來源', ja: abbrJ(fd.j.trim()), v: fd.v.trim() || null, p: fd.p.trim() || null, doi: doi || null, url: a.url || (doi ? 'https://doi.org/' + doi : null), chk: false }); saveState(); rebuildIndex(); closeSheet(); render(); toast('書目已更新'); return; }
   if (f === 'oa') runOpenAlex();
   else if (f === 'doi') runDoi();
   else if (f === 'manual') {
