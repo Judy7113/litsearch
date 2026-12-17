@@ -118,7 +118,10 @@ function loadState(key = GUEST) {
   try { S.pdfs = JSON.parse(localStorage.getItem(PDFKEY)) || S.pdfs || {}; } catch { S.pdfs = S.pdfs || {}; }
   saveState(true);
 }
+var TEAMS = []; // 小組共用專案
+const allProj = () => S.proj.concat(TEAMS || []);
 function saveState(noPush) {
+  teamFlush();
   const { pdfs, ...rest } = S;
   try { localStorage.setItem(KEY, JSON.stringify(rest)); localStorage.setItem(PDFKEY, JSON.stringify(pdfs || {})); } catch { toast('瀏覽器無法儲存資料'); }
   if (!noPush) schedulePush();
@@ -140,7 +143,7 @@ function keepWeekly(id) {
 }
 const entry = id => S.lib[id] || null;
 const isSaved = id => !!(S.lib[id] && S.lib[id].saved);
-const hasPdf = id => !!S.pdfs[id];
+const hasPdf = id => !!S.pdfs[id] || (TEAMS || []).some(t => t.files && t.files[id]);
 function touch(id) { S.lib[id] ||= { saved: false, status: null, rating: 0, note: '', tags: [] }; S.lib[id].updated = Date.now(); return S.lib[id]; }
 
 /* ================= 工具 ================= */
@@ -540,14 +543,15 @@ async function initAuth() {
   if (!AUTH.enabled) { AUTH.ready = true; return; }
   try {
     const base = `https://www.gstatic.com/firebasejs/${FB_VER}/`;
-    const [app, A, F] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
+    const mock = location.hostname === 'localhost' && localStorage.getItem('ls-mockfb') ? await import('./tools/mockfb.js') : null; // 只有本機測試用
+    const [app, A, F] = mock ? [mock.app, mock.A, mock.F] : await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
     const fa = app.initializeApp(window.LS_FIREBASE);
     AUTH.fb = { auth: A.getAuth(fa), db: F.getFirestore(fa), A, F };
     A.getRedirectResult(AUTH.fb.auth).catch(e => toast(authMsg(e)));
     A.onAuthStateChanged(AUTH.fb.auth, async u => {
       AUTH.user = u; AUTH.ready = true;
-      if (u) { try { await pullCloud(); } catch (e) { console.error(e); toast('雲端同步失敗：' + authMsg(e)); } }
-      else { AUTH.profile = null; loadState(GUEST); }
+      if (u) { try { await pullCloud(); } catch (e) { console.error(e); toast('雲端同步失敗：' + authMsg(e)); } teamAfterLogin(); }
+      else { AUTH.profile = null; loadState(GUEST); teamListen(); }
       rebuildIndex(); applyTheme(); render();
     });
   } catch (e) { console.error(e); AUTH.enabled = false; AUTH.ready = true; AUTH.err = '無法載入登入元件（' + e.message + '）'; render(); }
@@ -720,6 +724,7 @@ function render() {
     else if (r === 'compare') { [title, html] = pageCompare(); back = true; }
     else if (r === 'account') [title, html] = pageAccount();
     else if (r === 'help') [title, html] = pageHelp();
+    else if (r === 'join') [title, html] = pageJoin(decodeURIComponent(parts[1] || ''), decodeURIComponent(parts[2] || ''));
     else if (r === 'foryou') [title, html] = pageForYou();
     else if (r === 'article') { [title, html] = pageArticle(decodeURIComponent(parts[1] || '')); back = true; }
     else [title, html] = ['找不到頁面', `<div class="empty">${icon('info')}<h4>找不到這個頁面</h4><p><a href="#/today">回到今日</a></p></div>`];
@@ -739,7 +744,7 @@ function renderNav() {
   const counts = {}; ALL.forEach(a => counts[a.cat] = (counts[a.cat] || 0) + 1);
   const libN = Object.values(S.lib).filter(e => e.saved).length;
   const { h } = parseHash();
-  let s = NAV.map(n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : n.h === '#/projects' && S.proj.length ? `<span class="cnt">${S.proj.length}</span>` : ''}</a>`).join('');
+  let s = NAV.map(n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : n.h === '#/projects' && allProj().length ? `<span class="cnt">${S.proj.length}</span>` : ''}</a>`).join('');
   s += '<div class="sec">分類</div>' + Object.entries(CATS).filter(([k]) => counts[k]).map(([k, c]) => `<a class="nav-item ${h === '#/category/' + k ? 'on' : ''}" href="#/category/${k}"><span class="nav-dot" style="--tone:${c.tone}"></span><span>${c.name}</span><span class="cnt">${counts[k]}</span></a>`).join('');
   $('#sideNav').innerHTML = s;
   const m = me(); const ac = $('#acctChip');
@@ -882,6 +887,8 @@ function pdfSection(a) {
   let card;
   if (meta) card = `<div class="pdf-card"><span class="doc">PDF</span><div class="txt"><b>已存在書庫</b><span>${esc(meta.name)} · ${fmtSize(meta.size)}</span></div>
     <div class="acts"><a class="btn dark" href="#/read/${esc(a.id)}">${icon('read')}閱讀與翻譯</a><button class="btn soft" data-action="pdf-download" data-id="${esc(a.id)}">${icon('download')}下載</button><button class="btn danger" data-action="pdf-remove" data-id="${esc(a.id)}">移除</button></div></div>`;
+  else if (hasPdf(a.id)) { const t = TEAMS.find(x => x.files[a.id]); const f = t.files[a.id]; card = `<div class="pdf-card"><span class="doc">PDF</span><div class="txt"><b>共用專案「${esc(t.name)}」分享的 PDF</b><span>${esc(f.name)} · ${fmtSize(f.size)} · ${esc(f.by || '')} 分享</span></div>
+    <div class="acts"><a class="btn dark" href="#/read/${esc(a.id)}">${icon('read')}閱讀與翻譯</a></div></div>`; }
   else if (a.pdf) card = `<div class="pdf-card"><span class="doc">PDF</span><div class="txt"><b>免費全文 PDF</b><span>來源：${esc(new URL(a.pdf).host.replace(/^www\./, ''))}${a.lic ? ' · 授權 ' + esc(a.lic.toUpperCase()) : ''}</span></div>
     <div class="acts"><button class="btn dark" data-action="pdf-save" data-id="${esc(a.id)}">${icon('download')}存到書庫並閱讀</button><a class="btn soft" href="${esc(a.pdf)}" target="_blank" rel="noopener noreferrer">${icon('external')}開啟 PDF</a></div></div>`;
   else if (a.oaUrl) card = `<div class="pdf-card"><span class="doc">WEB</span><div class="txt"><b>免費全文（網頁版）</b><span>沒有直接的 PDF 檔，可到全文頁閱讀或下載</span></div><div class="acts"><a class="btn soft" href="${esc(a.oaUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}前往全文頁</a></div></div>`;
@@ -1206,7 +1213,7 @@ function pageAccount() {
   h += `<section class="section">${secHead('偏好設定', '')}<div class="opt-list">
     <button class="opt" data-action="theme">${icon('moon')}<div style="flex:1"><b>深色模式</b><small>目前：${document.documentElement.classList.contains('dark') ? '深色' : '淺色'}</small></div></button>
     <button class="opt" data-action="menu-lang">${icon('translate')}<div style="flex:1"><b>語言與翻譯</b><small>介面繁體中文・翻譯引擎：${S.tr === 'builtin' ? '瀏覽器內建' : 'Google'}</small></div></button>
-    <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${S.proj.length} 個專案</small></div></a>
+    <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${allProj().length} 個專案</small></div></a>
     <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button></div></section>`;
   h += installSection();
   if (!m.guest) h += `<section class="section">${secHead('帳號管理', '')}
@@ -1216,8 +1223,8 @@ function pageAccount() {
 }
 
 /* ================= 專案（像 Zotero 的資料夾：一篇文獻可放進多個專案） ================= */
-const projById = pid => S.proj.find(p => p.id === pid);
-const projOf = aid => S.proj.filter(p => p.items[aid] !== undefined);
+const projById = pid => S.proj.find(p => p.id === pid) || (TEAMS || []).find(p => p.id === pid);
+const projOf = aid => allProj().filter(p => p.items[aid] !== undefined);
 function projCreate(name, desc) {
   const p = { id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e3).toString(36), name, desc: desc || '', folders: [], items: {}, created: Date.now(), updated: Date.now() };
   S.proj.unshift(p); saveState(); toast('已建立專案'); return p;
@@ -1236,11 +1243,11 @@ function projList(pid, all) {
 function pageProjects() {
   let h = `<div class="page-head"><div><div class="eyebrow">整理</div><h2>專案</h2></div><div class="hstack"><button class="btn" data-action="pj-new">${icon('plus')}新增專案</button></div></div>
   <p class="muted" style="margin:-6px 0 18px">把為同一篇論文、報告或計畫找的參考文獻放在一起，用資料夾分類，一鍵輸出 APA 參考文獻。</p>`;
-  if (!S.proj.length) return ['專案', h + `<div class="empty">${icon('folder')}<h4>還沒有專案</h4><p>例如建立「碩士論文第二章」「專利知識圖譜計畫」，再把書庫裡的文獻或電腦裡的 PDF 放進去。</p><p class="mt"><button class="btn" data-action="pj-new">${icon('plus')}建立第一個專案</button></p></div>`];
-  h += `<div class="pj-grid">${S.proj.slice().sort((a, b) => b.updated - a.updated).map(p => {
+  if (!allProj().length) return ['專案', h + `<div class="empty">${icon('folder')}<h4>還沒有專案</h4><p>例如建立「碩士論文第二章」「專利知識圖譜計畫」，再把書庫裡的文獻或電腦裡的 PDF 放進去。</p><p class="mt"><button class="btn" data-action="pj-new">${icon('plus')}建立第一個專案</button></p></div>`];
+  h += `<div class="pj-grid">${allProj().sort((a, b) => b.updated - a.updated).map(p => {
     const arts = projList(p.id, true); const nPdf = arts.filter(a => hasPdf(a.id)).length;
     return `<a class="pj-card" href="#/project/${esc(p.id)}"><div class="pj-covers">${arts.slice(0, 3).map(a => cover(a, 'sm', false)).join('') || `<span class="pj-ph">${icon('folder')}</span>`}</div>
-      <b>${esc(p.name)}</b>${p.desc ? `<small class="pj-desc">${esc(p.desc)}</small>` : ''}
+      <b>${esc(p.name)}${isTeam(p) ? ` <span class="badge team">${icon('user')}共用・${p.memberIds.length} 人</span>` : ''}</b>${p.desc ? `<small class="pj-desc">${esc(p.desc)}</small>` : ''}
       <small>${arts.length} 篇・${p.folders.length} 個資料夾・${nPdf} 份 PDF</small><small class="muted">更新於 ${new Date(p.updated).toLocaleDateString('zh-TW')}</small></a>`;
   }).join('')}</div>`;
   return ['專案', h];
@@ -1256,7 +1263,9 @@ function pageProject(pid) {
   const pidE = esc(pid);
   let h = `<div class="page-head"><div><div class="eyebrow">專案</div><h2>${esc(p.name)}</h2>${p.desc ? `<p class="muted" style="margin:4px 0 0">${esc(p.desc)}</p>` : ''}</div>
     <div class="hstack"><button class="btn" data-action="pj-add-open" data-v="${pidE}">${icon('plus')}從書庫加入</button><button class="btn soft" data-action="import-pdf" data-v="${pidE}">${icon('upload')}匯入 PDF</button>
-    <button class="btn plain" data-action="pj-rename" data-v="${pidE}">${icon('edit')}重新命名</button><button class="btn danger" data-action="pj-del" data-v="${pidE}">${icon('trash')}刪除</button></div></div>
+    <button class="btn soft" data-action="team-share" data-v="${pidE}">${icon('user')}${isTeam(p) ? `共用・${p.memberIds.length} 人` : '和組員共用'}</button>
+    <button class="btn plain" data-action="pj-rename" data-v="${pidE}">${icon('edit')}重新命名</button>${isTeam(p) && AUTH.user && p.owner !== AUTH.user.uid ? `<button class="btn danger" data-action="pj-del" data-v="${pidE}">${icon('logout')}退出</button>` : `<button class="btn danger" data-action="pj-del" data-v="${pidE}">${icon('trash')}刪除</button>`}</div></div>
+  ${isTeam(p) ? `<div class="team-strip">${p.memberIds.map(u => p.members[u]).filter(Boolean).map(m => avatar(m.avatar || 0, 26, m.name)).join('')}<span>小組共用專案・文獻、資料夾、引用的句子和 PDF 所有成員都看得到</span></div>` : ''}
   <div class="filters pj-folders"><button class="pill ${!ui.pjFolder ? 'on' : ''}" data-action="pj-folder" data-v="">全部 <span class="muted">${all.length}</span></button>
     ${p.folders.map(f => `<button class="pill ${ui.pjFolder === f.id ? 'on' : ''}" data-action="pj-folder" data-v="${esc(f.id)}">${icon('folder')}${esc(f.name)} <span class="muted">${cnt(f.id)}</span></button>`).join('')}
     ${p.folders.length ? `<button class="pill ${ui.pjFolder === '_none' ? 'on' : ''}" data-action="pj-folder" data-v="_none">未分類 <span class="muted">${cnt('_none')}</span></button>` : ''}
@@ -1289,7 +1298,7 @@ function projNewSheet(aid, pid) {
 function projPickSheet(aid) {
   const a = BYID.get(aid); if (!a) return;
   openSheet(`<h3>加入專案</h3><p class="lead">${esc(mainTitle(a))}</p>
-  ${S.proj.length ? `<div class="opt-list">${S.proj.map(p => { const on = p.items[aid] !== undefined; return `<button class="opt" data-action="pj-toggle" data-v="${esc(p.id)}" data-id="${esc(aid)}" aria-pressed="${on}">${icon(on ? 'check' : 'folder')}<div><b>${esc(p.name)}</b><small>${on ? '已在這個專案（再按一次移出）' : Object.keys(p.items).length + ' 篇'}</small></div></button>`; }).join('')}</div>` : '<p class="muted">還沒有專案，先建立一個。</p>'}
+  ${allProj().length ? `<div class="opt-list">${allProj().map(p => { const on = p.items[aid] !== undefined; return `<button class="opt" data-action="pj-toggle" data-v="${esc(p.id)}" data-id="${esc(aid)}" aria-pressed="${on}">${icon(on ? 'check' : 'folder')}<div><b>${esc(p.name)}</b><small>${on ? '已在這個專案（再按一次移出）' : Object.keys(p.items).length + ' 篇'}</small></div></button>`; }).join('')}</div>` : '<p class="muted">還沒有專案，先建立一個。</p>'}
   <form class="hstack mt" data-form="proj" data-aid="${esc(aid)}"><input class="field" name="name" maxlength="60" placeholder="新專案名稱" style="flex:1"><button class="btn soft" type="submit">${icon('plus')}建立並加入</button></form>`);
 }
 function projAddList(pid) {
@@ -1328,6 +1337,139 @@ async function copyRefs(list) {
   catch { copyText(text, `已複製 ${sorted.length} 筆（純文字）`); }
 }
 
+/* ================= 小組共用專案（Firestore teams/{id}，只有成員能讀寫） ================= */
+const BASE_IDS = new Set(BASE.map(a => String(a.id)));
+const isTeam = p => !!(p && p.shared);
+let teamUnsub = null, teamTimer = null; const teamUp = new Set();
+const fpath = (...k) => new AUTH.fb.F.FieldPath(...k);
+const clean = o => JSON.parse(JSON.stringify(o));
+function artMeta(a) {
+  const k = ['t', 'tz', 'au', 'y', 'doi', 'j', 'ja', 'v', 'p', 'oa', 'pdf', 'oaUrl', 'url', 'cat', 'topic', 'en', 'zh', 'cite', 'chk'];
+  return clean(Object.fromEntries(k.filter(x => a[x] != null).map(x => [x, x === 'en' ? String(a.en).slice(0, 3000) : a[x]])));
+}
+function teamState(p) {
+  return clean({ name: p.name, desc: p.desc || '', folders: Object.fromEntries(p.folders.map((f, i) => [f.id, { name: f.name, t: f.t || i }])), items: p.items,
+    quotes: Object.fromEntries((p.quotes || []).map(q => [q.k, { aid: q.aid, text: q.text, zh: q.zh || null, p: q.p || 0, t: q.t, by: q.by || '' }])) });
+}
+function teamFromDoc(id, d) {
+  const p = { id, shared: true, name: d.name || '未命名', desc: d.desc || '', owner: d.owner, code: d.code, members: d.members || {}, memberIds: d.memberIds || [],
+    folders: Object.entries(d.folders || {}).map(([fid, f]) => ({ id: fid, name: f.name, t: f.t || 0 })).sort((a, b) => a.t - b.t),
+    items: { ...(d.items || {}) }, quotes: Object.entries(d.quotes || {}).map(([k, q]) => ({ ...q, k })).sort((a, b) => a.t - b.t),
+    arts: d.arts || {}, files: d.files || {}, created: d.created && d.created.toMillis ? d.created.toMillis() : Date.now(), updated: d.updated && d.updated.toMillis ? d.updated.toMillis() : Date.now() };
+  p._r = teamState(p); return p;
+}
+function teamListen() {
+  if (teamUnsub) { teamUnsub(); teamUnsub = null; }
+  TEAMS = [];
+  if (!AUTH.user || !AUTH.fb) return;
+  const { F, db } = AUTH.fb;
+  teamUnsub = F.onSnapshot(F.query(F.collection(db, 'teams'), F.where('memberIds', 'array-contains', AUTH.user.uid)), snap => {
+    if (teamTimer) { clearTimeout(teamTimer); teamFlushNow(); } // 先送出還沒同步的修改
+    TEAMS = snap.docs.map(d => teamFromDoc(d.id, d.data()));
+    let added = false;
+    TEAMS.forEach(p => Object.entries(p.arts).forEach(([aid, a]) => { if (!BYID.get(aid)) { S.custom.push({ ...a, id: aid, team: true }); added = true; } }));
+    if (added) { saveState(true); rebuildIndex(); }
+    TEAMS.forEach(teamUploadMissing);
+    const r = parseHash().parts[0]; if (['projects', 'project'].includes(r) && $('#sheetWrap').hidden) render();
+    else if ($('#sheet .team-sheet')) teamSheet($('#sheet .team-sheet').dataset.pid);
+  }, e => { console.error(e); toast('共用專案讀取失敗：' + authMsg(e), 4000); });
+}
+function teamFlush() { if (!TEAMS || !TEAMS.length) return; clearTimeout(teamTimer); teamTimer = setTimeout(teamFlushNow, 300); }
+async function teamFlushNow() {
+  teamTimer = null;
+  if (!AUTH.fb || !AUTH.user) return; const { F, db } = AUTH.fb;
+  for (const p of TEAMS) {
+    const cur = teamState(p), old = p._r; const args = [];
+    if (cur.name !== old.name) args.push(fpath('name'), cur.name);
+    if (cur.desc !== old.desc) args.push(fpath('desc'), cur.desc);
+    for (const sec of ['folders', 'items', 'quotes']) {
+      const a = cur[sec] || {}, b = old[sec] || {};
+      for (const k in a) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) args.push(fpath(sec, k), a[k]);
+      for (const k in b) if (!(k in a)) args.push(fpath(sec, k), F.deleteField());
+    }
+    for (const aid in cur.items) if (!(aid in (old.items || {}))) { const a = BYID.get(aid); if (a && !BASE_IDS.has(aid) && !p.arts[aid]) { const m = artMeta(a); p.arts[aid] = m; args.push(fpath('arts', aid), m); } }
+    p._r = cur; teamUploadMissing(p);
+    if (!args.length) continue;
+    args.push(fpath('updated'), F.serverTimestamp());
+    try { await F.updateDoc(F.doc(db, 'teams', p.id), ...args); } catch (e) { console.error(e); toast('共用專案同步失敗：' + authMsg(e), 4000); }
+  }
+}
+// 專案裡有、自己電腦有、但還沒分享的 PDF → 上傳
+function teamUploadMissing(p) { Object.keys(p.items).forEach(aid => { if (S.pdfs[aid] && !p.files[aid]) teamUploadPdf(p, aid); }); }
+async function teamUploadPdf(p, aid) {
+  const key = p.id + '/' + aid; if (teamUp.has(key)) return; teamUp.add(key);
+  try {
+    const { F, db } = AUTH.fb; const blob = await DB.get('pdf', aid); if (!blob) return;
+    if (blob.size > 15 * 1024 * 1024) { toast('有一份 PDF 超過 15 MB，沒有分享，請組員自行匯入', 4000); return; }
+    const buf = new Uint8Array(await blob.arrayBuffer()); const CH = 700 * 1024; const n = Math.ceil(buf.length / CH);
+    for (let i = 0; i < n; i++) await F.setDoc(F.doc(db, 'teams', p.id, 'files', aid, 'parts', String(i)), { d: F.Bytes.fromUint8Array(buf.slice(i * CH, (i + 1) * CH)) });
+    await F.updateDoc(F.doc(db, 'teams', p.id), fpath('files', aid), { name: (S.pdfs[aid] && S.pdfs[aid].name) || 'paper.pdf', size: blob.size, n, by: me().name, t: Date.now() }, fpath('updated'), F.serverTimestamp());
+    toast(`PDF 已分享給「${p.name}」的組員`);
+  } catch (e) { console.error(e); teamUp.delete(key); toast('PDF 分享失敗：' + authMsg(e), 4000); }
+}
+async function teamFetchPdf(aid) {
+  const p = (TEAMS || []).find(t => t.files[aid]); if (!p || !AUTH.fb) return null;
+  const { F, db } = AUTH.fb; const f = p.files[aid]; const parts = [];
+  for (let i = 0; i < f.n; i++) { const s = await F.getDoc(F.doc(db, 'teams', p.id, 'files', aid, 'parts', String(i))); if (!s.exists()) return null; parts.push(s.data().d.toUint8Array()); }
+  const blob = new Blob(parts, { type: 'application/pdf' }); await storePdf(aid, blob, f.name); return blob;
+}
+const randCode = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(36).padStart(2, '0')).join('').slice(0, 20);
+const inviteUrl = p => `${location.origin}${location.pathname}#/join/${p.id}/${p.code}`;
+async function teamCreateFrom(pid) {
+  const p = projById(pid); if (!p || isTeam(p)) return;
+  if (!AUTH.user) return authSheet('login');
+  const { F, db } = AUTH.fb; const uid = AUTH.user.uid; const m = me();
+  const id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); const st = teamState(p);
+  const arts = {}; Object.keys(st.items).forEach(aid => { const a = BYID.get(aid); if (a && !BASE_IDS.has(aid)) arts[aid] = artMeta(a); });
+  try {
+    await F.setDoc(F.doc(db, 'teams', id), { ...st, owner: uid, code: randCode(), memberIds: [uid], members: { [uid]: { name: m.name, avatar: m.avatar, t: Date.now() } }, arts, files: {}, created: F.serverTimestamp(), updated: F.serverTimestamp() });
+    S.proj = S.proj.filter(x => x.id !== pid); if (S.lastPj === pid) S.lastPj = id; saveState();
+    toast('已轉成小組共用專案'); go('#/project/' + id); setTimeout(() => teamSheet(id), 600);
+  } catch (e) { console.error(e); toast('建立失敗：' + authMsg(e), 5000); }
+}
+function teamSheet(pid) {
+  const p = projById(pid); if (!p) return;
+  if (!isTeam(p)) {
+    openSheet(`<div class="team-sheet" data-pid="${esc(pid)}"><h3>和組員共用這個專案</h3><p class="lead">轉成「小組共用專案」後，用邀請連結把組員加進來。只有收到連結、並且登入的人才能看到和修改。</p>
+    <ul class="team-pts"><li>專案裡的文獻、資料夾、引用的句子，所有成員看到的都一樣，有人修改會即時更新</li><li>你電腦裡的 PDF 會上傳到共用空間（每份最多 15 MB），組員打開時自動下載</li><li>個人的筆記、螢光筆重點仍然只有自己看得到</li></ul>
+    ${AUTH.user ? `<div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" data-action="team-create" data-v="${esc(pid)}">${icon('user')}轉成共用專案</button></div>`
+      : `<p class="notice">${icon('info')}<span>共用專案需要登入帳號，才能確認是誰在看、誰在改。</span></p><div class="sheet-actions"><button class="btn" data-action="login-open">登入／註冊</button></div>`}</div>`);
+    return;
+  }
+  const own = AUTH.user && p.owner === AUTH.user.uid;
+  const mem = Object.entries(p.members).filter(([uid]) => p.memberIds.includes(uid)).sort((a, b) => (a[0] === p.owner ? -1 : 0) - (b[0] === p.owner ? -1 : 0) || a[1].t - b[1].t);
+  openSheet(`<div class="team-sheet" data-pid="${esc(pid)}"><h3>共用：${esc(p.name)}</h3><p class="lead">把邀請連結傳給組員，對方登入後就會加入。連結請只傳給要邀請的人。</p>
+  <div class="hstack"><input class="field" readonly value="${esc(inviteUrl(p))}" style="flex:1" onclick="this.select()"><button class="btn" data-action="team-copy" data-v="${esc(pid)}">${icon('copy')}複製連結</button></div>
+  ${own ? `<p class="small muted mt">連結外流了？<button class="btn plain" data-action="team-recode" data-v="${esc(pid)}" style="padding:0">重設邀請連結</button>（舊連結會失效，已加入的成員不受影響）</p>` : ''}
+  <h4 class="mt">成員（${mem.length} 人）</h4><div class="rows">${mem.map(([uid, m]) => `<div class="row">${avatar(m.avatar || 0, 34)}<div class="row-main"><div class="row-title">${esc(m.name || '成員')}${AUTH.user && uid === AUTH.user.uid ? '（你）' : ''}</div><div class="row-sub">${uid === p.owner ? '建立者' : '成員'}・${new Date(m.t || Date.now()).toLocaleDateString('zh-TW')} 加入</div></div>${own && uid !== p.owner ? `<button class="act" data-action="team-kick" data-v="${esc(pid)}" data-id="${esc(uid)}">移除</button>` : ''}</div>`).join('')}</div>
+  <p class="notice mt">${icon('info')}<span>共享：文獻、資料夾、引用的句子、PDF（${Object.keys(p.files).length} 份已分享）。不共享：個人筆記與螢光筆重點。</span></p></div>`);
+}
+async function teamUpdate(pid, ...args) { const { F, db } = AUTH.fb; await F.updateDoc(F.doc(db, 'teams', pid), ...args, fpath('updated'), F.serverTimestamp()); }
+async function teamJoin(pid, code) {
+  if (ui.joining === pid) return;
+  if (!AUTH.user) { sessionStorage.setItem('ls-join', JSON.stringify([pid, code])); return; }
+  ui.joining = pid; sessionStorage.removeItem('ls-join');
+  if ((TEAMS || []).some(t => t.id === pid)) { ui.joining = null; go('#/project/' + pid); return; }
+  const { F } = AUTH.fb; const uid = AUTH.user.uid; const m = me();
+  try {
+    await F.updateDoc(F.doc(AUTH.fb.db, 'teams', pid), fpath('memberIds'), F.arrayUnion(uid), fpath('members', uid), { name: m.name, avatar: m.avatar, t: Date.now() }, fpath('joinCode'), code);
+    toast('已加入共用專案'); ui.joining = null; location.replace('#/project/' + pid);
+  } catch (e) { console.error(e); ui.joining = 'fail'; ui.joinErr = e.code === 'permission-denied' || e.code === 'not-found' ? '邀請連結無效或已經被重設，請向建立者要新的連結。' : authMsg(e); render(); }
+}
+function pageJoin(pid, code) {
+  const head = `<div class="page-head"><div><div class="eyebrow">小組共用專案</div><h2>加入共用專案</h2></div></div>`;
+  if (!AUTH.enabled) return ['加入共用專案', head + '<div class="empty"><h4>登入功能尚未開啟</h4></div>'];
+  if (!AUTH.ready) return ['加入共用專案', head + '<div class="spinner"></div>'];
+  if (!AUTH.user) { sessionStorage.setItem('ls-join', JSON.stringify([pid, code])); return ['加入共用專案', head + `<div class="empty">${icon('user')}<h4>你收到一個共用專案的邀請</h4><p>先登入或建立帳號，登入後就會自動加入。</p><p class="mt"><button class="btn" data-action="login-open">登入</button> <button class="btn soft" data-action="register-open">建立帳號</button></p></div>`]; }
+  if (ui.joining === 'fail') { const err = ui.joinErr; ui.joining = null; return ['加入共用專案', head + `<div class="empty">${icon('info')}<h4>無法加入</h4><p>${esc(err)}</p><p class="mt"><a class="btn soft" href="#/projects">回到專案</a></p></div>`]; }
+  setTimeout(() => teamJoin(pid, code), 0);
+  return ['加入共用專案', head + '<div class="spinner"></div><p class="muted" style="text-align:center">正在加入…</p>'];
+}
+function teamAfterLogin() {
+  teamListen();
+  const j = sessionStorage.getItem('ls-join'); if (j) { try { const [pid, code] = JSON.parse(j); location.hash = `#/join/${pid}/${code}`; } catch {} }
+}
+
 /* ================= 引用句子（框選 → APA 引用 → 存進專案） ================= */
 // 作者部分：Vaswani et al. / Chen & Lin / 單一作者
 function inAuthor(a) {
@@ -1352,7 +1494,7 @@ function quoteForms(a, q) {
   if (q.zh) forms.push(['中文改寫（意譯）', `${au}（${y}）指出，${q.zh.replace(/[。．.]\s*$/, '')}。`], ['中文改寫（括號）', `${q.zh.replace(/[。．.]\s*$/, '')}（${au}, ${y}）。`]);
   return forms;
 }
-const qPj = () => (S.lastPj && projById(S.lastPj)) ? S.lastPj : (S.proj[0] && S.proj[0].id) || '';
+const qPj = () => (S.lastPj && projById(S.lastPj)) ? S.lastPj : (allProj()[0] && allProj()[0].id) || '';
 function quoteSheet(q) {
   const a = BYID.get(q.aid); if (!a) return;
   ui.quote = q;
@@ -1363,13 +1505,13 @@ function quoteSheet(q) {
   <p class="small muted mt">${pg ? (est ? `頁碼 p. ${pg} 是用期刊起始頁 + PDF 第 ${q.p} 頁推算的，` : `頁碼 p. ${pg} 是 PDF 的第 ${q.p} 頁，若期刊頁碼不同，`) + '請人工確認。' : ''}${q.zh ? '中文是機器翻譯，正式寫作請自己改寫。' : ''}APA 規定直接引用要附頁碼，意譯可以不附。</p>
   <div class="qt-ref"><small>參考文獻列表會出現</small><p>${apaHtml(a)}</p></div>
   <div class="qt-save"><b>同時存進專案</b><small>這篇會自動加進專案的參考文獻，句子也會收在專案的「引用的句子」</small>
-    ${S.proj.length ? `<div class="hstack mt"><select class="field" id="qtPj" style="flex:1">${S.proj.map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select><button class="btn" data-action="qt-save">${icon('folder')}存進專案</button></div>` : ''}
-    <form class="hstack mt" data-form="qt-proj"><input class="field" name="name" maxlength="60" placeholder="${S.proj.length ? '或建立新專案' : '新專案名稱，例如：碩士論文第二章'}" style="flex:1"><button class="btn ${S.proj.length ? 'soft' : ''}" type="submit">${icon('plus')}建立並存入</button></form></div>`);
+    ${allProj().length ? `<div class="hstack mt"><select class="field" id="qtPj" style="flex:1">${allProj().map(p => `<option value="${esc(p.id)}" ${p.id === cur ? 'selected' : ''}>${esc(p.name)}${isTeam(p) ? '（共用）' : ''}</option>`).join('')}</select><button class="btn" data-action="qt-save">${icon('folder')}存進專案</button></div>` : ''}
+    <form class="hstack mt" data-form="qt-proj"><input class="field" name="name" maxlength="60" placeholder="${allProj().length ? '或建立新專案' : '新專案名稱，例如：碩士論文第二章'}" style="flex:1"><button class="btn ${S.proj.length ? 'soft' : ''}" type="submit">${icon('plus')}建立並存入</button></form></div>`);
 }
 function quoteSave(pid) {
   const q = ui.quote; const p = projById(pid); if (!q || !p) return;
   projAdd(pid, q.aid); p.quotes ||= [];
-  if (!p.quotes.some(x => x.aid === q.aid && x.text === q.text)) p.quotes.push({ k: Date.now().toString(36), aid: q.aid, text: q.text, zh: q.zh || null, p: q.p, t: Date.now() });
+  if (!p.quotes.some(x => x.aid === q.aid && x.text === q.text)) p.quotes.push({ k: Date.now().toString(36), aid: q.aid, text: q.text, zh: q.zh || null, p: q.p, t: Date.now(), by: me().name });
   p.updated = Date.now(); S.lastPj = pid; saveState(); closeSheet();
   toast(`已存進「${p.name}」，參考文獻也加好了`);
 }
@@ -1377,7 +1519,7 @@ function quotesHtml(p) {
   const qs = (p.quotes || []).filter(x => BYID.get(x.aid)); if (!qs.length) return '';
   const pidE = esc(p.id);
   return `<section class="section"><div class="sec-head"><div><h3>引用的句子</h3><p>${qs.length} 句・在閱讀器框選句子按「引用」就會收進來</p></div></div>
-  <div class="qt-items">${qs.map(x => { const a = BYID.get(x.aid); const f = quoteForms(a, x)[0][1]; return `<div class="qt-item"><p lang="en">${esc(f)}</p>${x.zh ? `<p class="zh">${esc(x.zh)}</p>` : ''}<div class="item-acts"><span class="txt">${esc(mainTitle(a).slice(0, 40))}${mainTitle(a).length > 40 ? '…' : ''}</span><span class="spacer"></span><button class="act" data-action="qt-reopen" data-v="${pidE}" data-k2="${esc(x.k)}">${icon('quote')}其他格式</button><a class="act" href="#/read/${esc(x.aid)}">${icon('read')}回原文</a><button class="act" data-action="qt-del" data-v="${pidE}" data-k2="${esc(x.k)}">${icon('x')}刪除</button></div></div>`; }).join('')}</div></section>`;
+  <div class="qt-items">${qs.map(x => { const a = BYID.get(x.aid); const f = quoteForms(a, x)[0][1]; return `<div class="qt-item"><p lang="en">${esc(f)}</p>${x.zh ? `<p class="zh">${esc(x.zh)}</p>` : ''}<div class="item-acts"><span class="txt">${esc(mainTitle(a).slice(0, 40))}${mainTitle(a).length > 40 ? '…' : ''}${isTeam(p) && x.by ? `・${esc(x.by)} 引用` : ''}</span><span class="spacer"></span><button class="act" data-action="qt-reopen" data-v="${pidE}" data-k2="${esc(x.k)}">${icon('quote')}其他格式</button><a class="act" href="#/read/${esc(x.aid)}">${icon('read')}回原文</a><button class="act" data-action="qt-del" data-v="${pidE}" data-k2="${esc(x.k)}">${icon('x')}刪除</button></div></div>`; }).join('')}</div></section>`;
 }
 
 /* ================= 匯入電腦裡的 PDF ================= */
@@ -1612,6 +1754,7 @@ function guideHtml() {
       ['我的書庫', '依狀態（想讀、閱讀中、已讀）、有筆記、有 PDF 與標籤篩選，可依更新時間、評分、年份排序。'],
       ['匯入電腦裡的 PDF', '書庫或專案頁按「匯入 PDF」，可一次拖很多檔案。有 DOI／arXiv 會自動補齊書目，沒有的標「書目待確認」。'],
       ['專案', '像 Zotero：建立專案、分資料夾（如文獻探討、研究方法），同一篇可放進多個專案，可在專案內移動資料夾。'],
+      ['小組共用專案', '專案頁按「和組員共用」→ 轉成共用專案 → 複製邀請連結傳給組員，對方登入後就會加入。所有成員共享文獻、資料夾、引用的句子和 PDF（每份最多 15 MB），有人修改會即時更新；個人筆記與螢光筆重點不共享。只有拿到連結並登入的人才能看和改，建立者可以移除成員或重設連結。'],
       ['APA 參考文獻', '專案頁最下方複製 APA 第 7 版參考文獻（貼到 Word 保留斜體與首行凸排），或下載 Word、RIS（Zotero／EndNote）、BibTeX。'],
       ['匯出與備份', '「匯出」把書目、筆記、重點存成 Markdown、CSV、BibTeX、RIS；「備份與還原」下載整個書庫的備份檔，沒登入時請定期備份。'],
     ]],
@@ -1664,7 +1807,7 @@ async function ensurePdfJs() {
 function closeReaderUi() { const r = $('#reader'); r.hidden = true; r.innerHTML = ''; document.body.style.overflow = ''; if (RD.io) RD.io.disconnect(); if (RD.tio) RD.tio.disconnect(); if (RD.pdf) RD.pdf.destroy(); RD.pdf = null; RD.paras = null; RD.id = null; hideSelPop(); }
 async function openReader(id) {
   const a = BYID.get(id); const r = $('#reader');
-  if (!a || !S.pdfs[id]) { toast('這篇還沒有存 PDF'); go('#/article/' + id); return; }
+  if (!a || !hasPdf(id)) { toast('這篇還沒有存 PDF'); go('#/article/' + id); return; }
   if (RD.id === id && !r.hidden) return;
   if (!view.innerHTML) { current = '#/article/' + id; const [, html] = pageArticle(id); view.innerHTML = html; hydrateIcons(); renderNav(); }
   const token = ++RD.token;
@@ -1684,7 +1827,8 @@ async function openReader(id) {
     <div class="rd-wrap"><div class="rd-body" id="rdBody"><div class="spinner"></div></div><aside class="rd-hlp" id="rdHlp" hidden></aside></div>`;
   try {
     const lib = await ensurePdfJs();
-    const blob = await DB.get('pdf', String(id));
+    let blob = await DB.get('pdf', String(id));
+    if (!blob && (TEAMS || []).some(t => t.files[id])) { $('#rdBody').innerHTML = '<div class="spinner"></div><p class="muted small" style="text-align:center">正在從共用專案下載 PDF…</p>'; blob = await teamFetchPdf(String(id)); }
     if (!blob) throw new Error('找不到存檔，請重新匯入 PDF');
     const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
     if (token !== RD.token) { pdf.destroy(); return; }
@@ -2022,8 +2166,13 @@ document.addEventListener('click', ev => {
     case 'pj-folder-del': { const p = projById(v); const f = p && p.folders.find(x => x.id === ui.pjFolder); if (!f) break; openSheet(`<h3>刪除資料夾「${esc(f.name)}」？</h3><p class="lead">裡面的文獻不會刪除，會移到「未分類」。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="pj-folder-del-ok" data-v="${esc(v)}">刪除資料夾</button></div>`); break; }
     case 'pj-folder-del-ok': { const p = projById(v); const fid = ui.pjFolder; p.folders = p.folders.filter(x => x.id !== fid); for (const k in p.items) if (p.items[k] === fid) p.items[k] = ''; p.updated = Date.now(); ui.pjFolder = ''; saveState(); closeSheet(); render(); break; }
     case 'pj-rename': projNewSheet(null, v); break;
-    case 'pj-del': { const p = projById(v); openSheet(`<h3>刪除專案「${esc(p.name)}」？</h3><p class="lead">只刪除專案和資料夾分類；文獻、筆記與 PDF 仍留在書庫。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="pj-del-ok" data-v="${esc(v)}">刪除專案</button></div>`); break; }
-    case 'pj-del-ok': S.proj = S.proj.filter(p => p.id !== v); saveState(); closeSheet(); toast('已刪除專案'); go('#/projects'); break;
+    case 'pj-del': { const p = projById(v); if (isTeam(p)) { const own = p.owner === AUTH.user.uid; openSheet(`<h3>${own ? '刪除' : '退出'}共用專案「${esc(p.name)}」？</h3><p class="lead">${own ? '所有成員都會看不到這個專案，分享的 PDF 也會刪除，無法復原。各人書庫裡的文獻仍保留。' : '退出後就看不到這個專案，要再加入需要新的邀請連結。'}</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn danger" data-action="pj-del-ok" data-v="${esc(v)}">${own ? '刪除' : '退出'}</button></div>`); break; } openSheet(`<h3>刪除專案「${esc(p.name)}」？</h3><p class="lead">只刪除專案和資料夾分類；文獻、筆記與 PDF 仍留在書庫。</p><div class="sheet-actions"><button class="btn soft" data-action="close-sheet">取消</button><button class="btn" style="background:var(--danger)" data-action="pj-del-ok" data-v="${esc(v)}">刪除專案</button></div>`); break; }
+    case 'pj-del-ok': { const p = projById(v); if (isTeam(p)) { const own = p.owner === AUTH.user.uid; (async () => { try { const { F, db } = AUTH.fb; if (own) { for (const [aid, f] of Object.entries(p.files)) for (let i = 0; i < f.n; i++) await F.deleteDoc(F.doc(db, 'teams', p.id, 'files', aid, 'parts', String(i))).catch(() => {}); await F.deleteDoc(F.doc(db, 'teams', p.id)); } else await teamUpdate(p.id, fpath('memberIds'), F.arrayRemove(AUTH.user.uid), fpath('members', AUTH.user.uid), F.deleteField()); closeSheet(); toast(own ? '已刪除共用專案' : '已退出共用專案'); go('#/projects'); } catch (e) { toast('失敗：' + authMsg(e), 4000); } })(); break; } S.proj = S.proj.filter(p => p.id !== v); saveState(); closeSheet(); toast('已刪除專案'); go('#/projects'); break; }
+    case 'team-share': teamSheet(v); break;
+    case 'team-create': teamCreateFrom(v); break;
+    case 'team-copy': { const p = projById(v); if (p) copyText(inviteUrl(p), '邀請連結已複製，傳給組員就好'); break; }
+    case 'team-recode': { const p = projById(v); if (p) teamUpdate(v, fpath('code'), randCode()).then(() => toast('已重設，舊連結失效'), e => toast(authMsg(e))); break; }
+    case 'team-kick': { const p = projById(v); if (p) { const { F } = AUTH.fb; teamUpdate(v, fpath('memberIds'), F.arrayRemove(id), fpath('members', id), F.deleteField()).then(() => toast('已移除成員'), e => toast(authMsg(e))); } break; }
     case 'pj-copy-apa': copyRefs(projList(v)); break;
     case 'pj-export': exportList(projList(v), t.dataset.fmt); break;
     case 'pj-copy-in': copyText(apaSort(projList(v)).map(a => cite(a, 'apa-in')).join('；'), '文中引用已複製'); break;

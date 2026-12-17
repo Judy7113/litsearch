@@ -1,9 +1,43 @@
 rules_version = '2';
-// 每個人只能讀寫自己的書庫
 service cloud.firestore {
   match /databases/{database}/documents {
+    // 每個人只能讀寫自己的書庫
     match /users/{uid} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // 小組共用專案：只有成員能讀寫；拿到邀請碼的人可以把「自己」加進成員
+    match /teams/{tid} {
+      function signedIn() { return request.auth != null; }
+      function isMember() { return signedIn() && request.auth.uid in resource.data.memberIds; }
+      function isOwner() { return signedIn() && request.auth.uid == resource.data.owner; }
+      function added() { return request.resource.data.memberIds.toSet().difference(resource.data.memberIds.toSet()); }
+      function removed() { return resource.data.memberIds.toSet().difference(request.resource.data.memberIds.toSet()); }
+
+      allow read: if isMember();
+      allow create: if signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.memberIds == [request.auth.uid];
+      // 成員：可以改內容，不能換建立者；只有建立者能改邀請碼、移除別人；成員只能退出自己
+      allow update: if (isMember()
+          && request.resource.data.owner == resource.data.owner
+          && (request.resource.data.code == resource.data.code || isOwner())
+          && added().size() == 0
+          && (isOwner() || removed().hasOnly([request.auth.uid])))
+        // 用邀請連結加入：邀請碼要對，而且只能加入自己
+        || (signedIn()
+          && request.resource.data.joinCode == resource.data.code
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberIds', 'members', 'joinCode'])
+          && added() == [request.auth.uid].toSet()
+          && removed().size() == 0
+          && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]));
+      allow delete: if isOwner();
+
+      // 共享的 PDF 分段
+      match /{sub=**} {
+        allow read, write: if signedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/teams/$(tid)).data.memberIds;
+      }
     }
   }
 }

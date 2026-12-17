@@ -812,3 +812,13 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .rd-page .tl ::selection { background: rgba(0, 110, 255, .28); color: transparent; }
 .sel-pop [data-sp="quote"] { display: inline-flex; align-items: center; gap: 4px; background: color-mix(in srgb, var(--bg) 18%, transparent); padding: 3px 10px; border-radius: 999px; }
 .sel-pop [data-sp="quote"] .i { width: 14px; height: 14px; }
+
+/* ===== 小組共用專案 ===== */
+.badge.team { display: inline-flex; align-items: center; gap: 3px; background: #e6effc; color: #2f5fb3; font-size: 11px; vertical-align: 2px; }
+.badge.team .i { width: 12px; height: 12px; }
+:root.dark .badge.team { background: #1f3354; color: #9fc0f5; }
+.team-strip { display: flex; align-items: center; gap: 4px; margin: -4px 0 14px; color: var(--text-2); font-size: 13px; }
+.team-strip > :not(span) { margin-right: -8px; box-shadow: 0 0 0 2px var(--bg); border-radius: 50%; }
+.team-strip span { margin-left: 16px; }
+.team-pts { margin: 0 0 16px; padding-left: 20px; color: var(--text-2); font-size: 14px; line-height: 1.8; }
+.team-sheet h4 { font-size: 15px; margin-bottom: 6px; }
