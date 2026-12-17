@@ -365,7 +365,7 @@ button.bar:hover .lbl { color: var(--accent); }
 .notice .i { width: 15px; height: 15px; margin-top: 2px; }
 
 /* ---------- Sheet / Palette ---------- */
-.sheet-wrap, .palette-wrap { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; }
+.sheet-wrap, .palette-wrap { position: fixed; inset: 0; z-index: 170; display: grid; place-items: center; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, .28); animation: fadeIn .2s; }
 .sheet { position: relative; background: var(--surface); border-radius: 20px; width: min(540px, calc(100% - 32px)); max-height: 86vh; overflow: auto; box-shadow: var(--shadow-lg); padding: 26px; animation: pop .28s cubic-bezier(.2, .9, .3, 1); }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
@@ -709,7 +709,86 @@ form.form-grid[data-form="meta"] { grid-template-columns: 1fr 1fr; }
 .menu-pop button, .menu-pop a { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border-radius: 8px; font-size: 14px; color: var(--text); text-align: left; text-decoration: none !important; }
 .menu-pop button:hover, .menu-pop a:hover, .menu-pop button:focus-visible { background: var(--surface-2); outline: none; }
 .menu-pop .i { width: 18px; height: 18px; color: var(--text-2); }
-.menu-pop span { flex: 1; }
+.menu-pop [role=menuitem] > span:not(.i):not(.mp-chev) { flex: 1; text-align: left; }
+.menu-pop .i { flex: none; }
 .menu-pop kbd, .menu-pop small { color: var(--text-3); font-size: 11.5px; }
 .menu-pop hr { border: 0; border-top: 1px solid var(--line); margin: 4px 6px; }
 .menu-pop hr + hr { display: none; }
+
+/* ===== 閱讀外觀（主題顏色、字體、字級） ===== */
+.reader .rd-body { background: var(--rd-page, var(--surface-2)); }
+.rd-text { background: var(--rd-bg, var(--surface)); color: var(--rd-fg, var(--text)); }
+.rd-text .ph { color: color-mix(in srgb, var(--rd-fg, var(--text)) 45%, transparent); border-color: color-mix(in srgb, var(--rd-fg, #000) 12%, transparent); }
+.para .en { font-family: var(--rd-en, Charter, Georgia, serif); font-size: var(--rd-fs, 15.5px); line-height: var(--rd-lh, 1.75); }
+.para .zh { font-family: var(--rd-zh, inherit); font-size: var(--rd-fs, 15.5px); line-height: calc(var(--rd-lh, 1.75) + .05); color: inherit; border-left-color: color-mix(in srgb, var(--rd-fg, #000) 18%, transparent); }
+.rd-text .para:hover { background: color-mix(in srgb, var(--rd-fg, #000) 6%, transparent); }
+:root[data-rdt="dark"] .rd-page { background: #1f1f22; }
+:root[data-rdt="dark"] .rd-page canvas { filter: invert(.9) hue-rotate(180deg); }
+:root[data-rdt="dark"] .hl-y { background: rgba(255, 204, 0, .32); }
+.rd-aa { font-family: Georgia, serif; font-weight: 700; padding: 0 12px; }
+.rdp-row { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: 12px; margin-bottom: 14px; }
+.rdp-row > small { color: var(--text-2); font-size: 13px; }
+.rdp-themes { display: flex; gap: 8px; flex-wrap: wrap; }
+.rdp-themes button { width: 70px; height: 56px; border-radius: 12px; border: 1px solid var(--line-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
+.rdp-themes button b { font-family: Georgia, serif; font-size: 18px; }
+.rdp-themes button small { font-size: 11px; opacity: .8; }
+.rdp-themes button.on { box-shadow: 0 0 0 2px var(--accent); border-color: transparent; }
+.rdp-step { width: 40px !important; font-weight: 700; font-size: 13px; background: var(--surface-2); border-radius: 9px; }
+.rdp-size { min-width: 30px; text-align: center; font-variant-numeric: tabular-nums; }
+.rdp-preview { background: var(--rd-bg); color: var(--rd-fg); border-radius: 12px; padding: 18px 20px 6px; border: 1px solid var(--line); }
+.rdp-preview .para { cursor: default; margin: 0 0 12px; }
+@media (max-width: 560px) { .rdp-row { grid-template-columns: 1fr; gap: 6px; } }
+
+/* ===== 底線與備註 ===== */
+.hl-u { background: none !important; text-decoration: underline 2px #e5484d; text-underline-offset: 3px; }
+.sel-pop .sw.hl-u { background: none; position: relative; }
+.sel-pop .sw.hl-u::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 5px; height: 2.5px; border-radius: 2px; background: #ff6b6f; }
+.hl-dot.hl-u { background: none; border-bottom: 2.5px solid #e5484d; border-radius: 0; height: 6px; }
+mark.hl.has-note { box-shadow: inset 0 -2px 0 rgba(0, 0, 0, .18); }
+mark.hl.has-note::after { content: "✎"; font-size: .7em; vertical-align: super; margin-left: 2px; opacity: .65; }
+.sel-pop .sp-memo { padding: 8px 12px; font-size: 13px; border-bottom: 1px solid color-mix(in srgb, var(--bg) 18%, transparent); }
+.hlp-note { padding-bottom: 14px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.hlp-note textarea { min-height: 110px; margin: 8px 0 4px; font-size: 13.5px; }
+.hlp-item { flex-wrap: wrap; }
+.hlp-memo { width: 100%; margin: 6px 0 0 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); padding: 7px 9px; font-size: 13px; line-height: 1.5; resize: vertical; outline: none; color: var(--text); }
+.hlp-memo:focus { border-color: var(--accent); background: var(--surface); }
+.hl-memo { font-size: 13px; color: #9a6c10; margin: 4px 0 0; }
+:root.dark .hl-memo { color: #e0b456; }
+
+/* ===== 研究興趣、翻譯提示、使用說明 ===== */
+.int-group { margin-bottom: 16px; }
+.int-group > small { display: block; color: var(--text-2); font-size: 12.5px; margin-bottom: 8px; }
+.int-group .suggest { margin-top: 0; }
+.int-group .pill .nav-dot { width: 8px; height: 8px; }
+.int-group .pill button { margin-left: 4px; font-size: 15px; line-height: 1; color: inherit; opacity: .7; }
+.muted-on { opacity: .65; font-size: 12px; }
+.tr-note { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; color: var(--text-2); background: var(--accent-soft); border-radius: 10px; padding: 10px 12px; margin: 4px 0 8px; }
+.tr-note .i { width: 16px; height: 16px; color: var(--accent); margin-top: 2px; flex: none; }
+details.guide { border-bottom: 1px solid var(--line); }
+details.guide summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 14px 2px; font-weight: 600; font-size: 15px; }
+details.guide summary::-webkit-details-marker { display: none; }
+details.guide summary::after { content: "›"; margin-left: auto; color: var(--text-3); font-size: 20px; transition: transform .2s; }
+details.guide[open] summary::after { transform: rotate(90deg); }
+.g-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; color: #fff; background: linear-gradient(135deg, #3d6fd1, #8b5fc0); flex: none; }
+.g-body { padding: 0 2px 14px 38px; color: var(--text-2); font-size: 14px; line-height: 1.75; }
+.g-body p { margin: 0; }
+
+/* ===== 帳號選單：參考 Claude 的樣式 ===== */
+.side-foot .acct-chip { border-radius: 12px; background: rgba(0, 0, 0, .045); padding: 8px 10px; gap: 9px; }
+:root.dark .side-foot .acct-chip { background: rgba(255, 255, 255, .07); }
+.acct-chip .ac-name { flex: 1; min-width: 0; display: flex; align-items: baseline; white-space: nowrap; overflow: hidden; }
+.acct-chip .ac-name b { display: inline; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+.acct-chip .ac-name small { display: inline; font-size: 13px; color: var(--text-2); }
+.ac-chev { width: 16px; height: 16px; fill: none; stroke: var(--text-2); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.menu-pop { border-radius: 18px; border: 1px solid var(--line); padding: 8px; box-shadow: 0 12px 40px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .06); }
+.menu-pop .mp-mail { padding: 8px 12px 6px; font-size: 13.5px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-pop button, .menu-pop a { padding: 9px 12px; border-radius: 10px; font-size: 15px; gap: 14px; }
+.menu-pop .i { width: 20px; height: 20px; color: var(--text); }
+.menu-pop .mp-chev { flex: none; color: var(--text-2); font-size: 20px; line-height: 1; }
+.menu-pop kbd { border: 0; font-size: 13px; color: var(--text-2); padding: 0; }
+.menu-pop hr { margin: 6px 10px; }
+/* 護眼：原文頁面也帶一點柔和的綠、降低藍光 */
+:root[data-rdt="green"] .rd-page canvas { filter: sepia(.28) hue-rotate(38deg) saturate(.85) brightness(.95); }
+:root[data-rdt="sepia"] .rd-page canvas, :root[data-rdt="paper"] .rd-page canvas { filter: sepia(.22) brightness(.97); }
+.rd-eye[aria-pressed="true"] { background: #dfeedd; color: #2a6a33; }
+:root.dark .rd-eye[aria-pressed="true"] { background: #23402a; color: #9ad7a5; }

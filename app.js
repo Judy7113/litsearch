@@ -112,7 +112,7 @@ function loadState(key = GUEST) {
       for (const id in seed) S.lib[id] = { saved: true, status: seed[id].status, rating: seed[id].rating, note: seed[id].note, tags: [], updated: Date.now() };
     }
   }
-  S.lib ||= {}; S.custom ||= []; S.proj ||= []; S.history ||= []; S.compare ||= []; S.tr ||= 'google';
+  S.lib ||= {}; S.custom ||= []; S.proj ||= []; S.pref ||= { cats: [], kw: [], done: false }; S.rdp ||= { theme: 'white', font: 'serif', size: 16, lh: 1.8 }; S.history ||= []; S.compare ||= []; S.tr ||= 'google';
   S.profile ||= { name: '', avatar: 0 };
   // PDF 檔存在這台電腦，不隨帳號同步
   try { S.pdfs = JSON.parse(localStorage.getItem(PDFKEY)) || S.pdfs || {}; } catch { S.pdfs = S.pdfs || {}; }
@@ -398,7 +398,7 @@ function exportList(list, fmt) {
   else if (fmt === 'csv') {
     const cols = ['標題', '中文標題', '作者', '年份', '期刊', '卷期', '頁碼', 'DOI', '分類', '原始主題', '研究方法', '免費全文', 'PDF 連結', '閱讀狀態', '評分', '標籤', '筆記', 'PDF 重點', '連結'];
     const q = v => { let s = String(v ?? ''); if (/^[=+\-@]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
-    const rows = list.map(a => { const e = entry(a.id) || {}; return [a.t, a.tz, a.au, a.y, a.j, a.v, a.p, a.doi, (CATS[a.cat] || CATS.other).name, a.topic, a.m, a.oa ? '是' : '否', a.pdf, e.status ? STATUS[e.status].name : '', e.rating || '', (e.tags || []).join('、'), e.note || '', (e.hl || []).map(h => `(p.${h.p}) ${h.text}`).join(' / '), a.url].map(q).join(','); });
+    const rows = list.map(a => { const e = entry(a.id) || {}; return [a.t, a.tz, a.au, a.y, a.j, a.v, a.p, a.doi, (CATS[a.cat] || CATS.other).name, a.topic, a.m, a.oa ? '是' : '否', a.pdf, e.status ? STATUS[e.status].name : '', e.rating || '', (e.tags || []).join('、'), e.note || '', (e.hl || []).map(h => `(p.${h.p}) ${h.text}${h.note ? `［備註：${h.note}］` : ''}`).join(' / '), a.url].map(q).join(','); });
     download(`litsearch-${stamp}.csv`, '﻿' + cols.map(q).join(',') + '\n' + rows.join('\n'), 'text/csv');
   } else if (fmt === 'md') {
     const md = [`# 我的文獻筆記（${stamp}）`, ''];
@@ -409,7 +409,7 @@ function exportList(list, fmt) {
       if (e.status) md.push(`- 狀態：${STATUS[e.status].name}${e.rating ? ' · ' + '★'.repeat(e.rating) : ''}`);
       if (e.tags && e.tags.length) md.push(`- 標籤：${e.tags.join('、')}`);
       md.push('', e.note ? e.note : '_（尚無筆記）_', '');
-      if (e.hl && e.hl.length) { md.push('### PDF 重點', ''); e.hl.forEach(h => { md.push(`- （第 ${h.p} 頁）${h.text}`); if (h.zh) md.push(`  - 譯：${h.zh}`); }); md.push(''); }
+      if (e.hl && e.hl.length) { md.push('### PDF 重點', ''); e.hl.forEach(h => { md.push(`- （第 ${h.p} 頁）${h.text}`); if (h.zh) md.push(`  - 譯：${h.zh}`); if (h.note) md.push(`  - 備註：${h.note}`); }); md.push(''); }
       md.push(`> APA：${cite(a, 'apa')}`, '');
     });
     download(`litsearch-notes-${stamp}.md`, md.join('\n'), 'text/markdown');
@@ -447,12 +447,24 @@ function chunks(text, max = 1800) {
   if (cur) out.push(cur);
   return out.flatMap(c => c.length > max ? c.match(new RegExp(`.{1,${max}}`, 'g')) : [c]);
 }
+// Google 免費翻譯太頻繁會被暫時擋掉，這時改用 MyMemory 備用
+async function memoryTr(text, pair) {
+  const out = [];
+  for (const c of chunks(text, 450)) {
+    const r = await fetch('https://api.mymemory.translated.net/get?' + new URLSearchParams({ q: c, langpair: pair }));
+    const d = await r.json(); if (!r.ok || d.responseStatus != 200) throw new Error('備用翻譯服務暫時無法使用');
+    out.push(d.responseData.translatedText);
+  }
+  return out.join(' ');
+}
 async function googleTr(text) {
   const parts = [];
   for (const c of chunks(text)) {
-    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t&q=' + encodeURIComponent(c));
-    if (!r.ok) throw new Error('Google 翻譯回應 ' + r.status + '（可能太頻繁，請稍候）');
-    const d = await r.json(); parts.push((d[0] || []).map(x => x[0]).join(''));
+    try {
+      const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t&q=' + encodeURIComponent(c));
+      if (!r.ok) throw new Error('Google 翻譯回應 ' + r.status);
+      const d = await r.json(); parts.push((d[0] || []).map(x => x[0]).join(''));
+    } catch (e) { parts.push(await memoryTr(c, 'en|zh-TW')); }
   }
   return parts.join('');
 }
@@ -548,6 +560,8 @@ function mergeState(dst, src) {
   if (!dst.compare.length && src.compare) dst.compare = src.compare.slice(0, 4);
   if (!dst.theme && src.theme) dst.theme = src.theme;
   dst.hide = { ...(src.hide || {}), ...(dst.hide || {}) };
+  if (src.pref && (!dst.pref || !(dst.pref.cats.length || dst.pref.kw.length) || (src.pref.updated || 0) > (dst.pref.updated || 0))) dst.pref = src.pref;
+  if (src.rdp && (!dst.rdp || (src.rdp.updated || 0) > (dst.rdp.updated || 0))) dst.rdp = src.rdp;
   dst.proj ||= [];
   (src.proj || []).forEach(p => { const i = dst.proj.findIndex(x => x.id === p.id); if (i < 0) dst.proj.push(p); else if ((p.updated || 0) > (dst.proj[i].updated || 0)) dst.proj[i] = p; });
 }
@@ -566,7 +580,7 @@ async function pullCloud() {
     AUTH.profile = { name: p.name || u.displayName || (u.email || '').split('@')[0], avatar: p.avatar != null ? p.avatar : (guest && guest.profile && guest.profile.avatar) || parseInt(hashStr(u.uid), 36) % AVATARS.length };
     if (guest) mergeState(S, guest);
   }
-  AUTH.pending = null; S.acct = AUTH.profile;
+  AUTH.pending = null; S.acct = AUTH.profile; applyRdp();
   saveState(true); await pushNow();
 }
 let pushTimer;
@@ -574,7 +588,7 @@ function schedulePush() { if (!AUTH.user || !AUTH.fb) return; clearTimeout(pushT
 async function pushNow() {
   if (!AUTH.user || !AUTH.fb) return;
   const { F, db } = AUTH.fb;
-  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [] });
+  const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [], pref: S.pref, rdp: S.rdp });
   try { await F.setDoc(F.doc(db, 'users', AUTH.user.uid), { profile: AUTH.profile, data, updated: F.serverTimestamp() }); setSync('已同步 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })); }
   catch (e) { console.error(e); setSync('同步失敗：' + authMsg(e)); }
 }
@@ -625,7 +639,8 @@ function forYou(n = 20) {
   if (!VEC) buildVec();
   const hide = S.hide || {};
   const seeds = Object.entries(S.lib).map(([id, e]) => [id, seedWeight(e)]).filter(([id, w]) => w > 0 && VEC.get(id));
-  if (!seeds.length) return { seeds: 0, list: [], topics: [] };
+  const kwT = interestToks(); const hasI = !!(prefOf().cats.length || kwT.length);
+  if (!seeds.length && !hasI) return { seeds: 0, list: [], topics: [], hasI };
   const prof = new Map();
   seeds.forEach(([id, w]) => VEC.get(id).forEach((x, t) => prof.set(t, (prof.get(t) || 0) + x * w)));
   let nm = 0; prof.forEach(x => nm += x * x); nm = Math.sqrt(nm) || 1;
@@ -639,26 +654,27 @@ function forYou(n = 20) {
     const id = String(a.id); if (S.lib[id] && S.lib[id].saved) continue; if (hide[id] || savedT.has(tkey(a)) || (dkey(a) && savedD.has(dkey(a)))) continue;
     const v = VEC.get(id); if (!v) continue;
     let s = 0; v.forEach((w, t) => { const x = prof.get(t); if (x) s += w * x; }); s /= nm;
-    s += (a.weekly ? .03 : 0) + (a.pdf ? .015 : 0) + Math.min(a.score || 0, 100) / 4000;
-    cand.push([s, a]);
+    const [is, why] = hasI ? interestScore(a, kwT) : [0, ''];
+    const total = s + is + (a.weekly ? .03 : 0) + (a.pdf ? .015 : 0) + Math.min(a.score || 0, 100) / 4000;
+    cand.push([total, a, is > s ? why : '']);
   }
   cand.sort((x, y) => y[0] - x[0]);
   // 避免推薦清單太像：和已選的太接近就往後排
   const out = [];
-  for (const [sc, a] of cand) {
+  for (const [sc, a, why] of cand) {
     if (out.length >= n) break;
     const v = VEC.get(String(a.id));
     if (out.some(o => cos(v, VEC.get(String(o.a.id))) > .55)) continue;
     let best = null, bs = 0;
     seeds.forEach(([id]) => { const c = cos(v, VEC.get(id)); if (c > bs) { bs = c; best = id; } });
-    out.push({ a, score: sc, because: best ? BYID.get(best) : null });
+    out.push({ a, score: sc, because: !why && best ? BYID.get(best) : null, why });
   }
   const tw = {};
   seeds.forEach(([id, w]) => { const a = BYID.get(id); if (a && a.topic && !/^(OpenAlex|DOI 匯入|手動新增|自行加入|每週推薦|其他)/.test(a.topic)) tw[a.topic] = (tw[a.topic] || 0) + w; });
   const topics = Object.entries(tw).sort((a, b) => b[1] - a[1]).slice(0, 8).map(x => x[0]);
-  return { seeds: seeds.length, list: out, topics };
+  return { seeds: seeds.length, list: out, topics, hasI };
 }
-const reasonOf = r => r.because ? `因為你收藏了《${mainTitle(r.because).slice(0, 26)}${mainTitle(r.because).length > 26 ? '…' : ''}》` : '';
+const reasonOf = r => r.why ? `符合你的興趣：${r.why}` : r.because ? `因為你收藏了《${mainTitle(r.because).slice(0, 26)}${mainTitle(r.because).length > 26 ? '…' : ''}》` : '';
 
 /* ================= 路由 ================= */
 const NAV = [
@@ -726,7 +742,7 @@ function renderNav() {
   s += '<div class="sec">分類</div>' + Object.entries(CATS).filter(([k]) => counts[k]).map(([k, c]) => `<a class="nav-item ${h === '#/category/' + k ? 'on' : ''}" href="#/category/${k}"><span class="nav-dot" style="--tone:${c.tone}"></span><span>${c.name}</span><span class="cnt">${counts[k]}</span></a>`).join('');
   $('#sideNav').innerHTML = s;
   const m = me(); const ac = $('#acctChip');
-  if (ac) { ac.innerHTML = `${avatar(m.avatar, 30)}<span><b>${esc(m.guest && !S.profile.name ? (AUTH.enabled ? '登入／註冊' : '訪客') : m.name)}</b><small>${m.guest ? (AUTH.enabled ? '同步你的書庫' : '訪客模式') : '已登入'}</small></span>`; ac.classList.toggle('on', r0 === 'account'); ac.setAttribute('aria-expanded', !!$('.menu-pop')); }
+  if (ac) { ac.innerHTML = `${avatar(m.avatar, 26)}<span class="ac-name"><b>${esc(m.guest && !S.profile.name ? '訪客' : m.name)}</b><small> · ${m.guest ? '未登入' : '已同步'}</small></span><svg class="ac-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`; ac.classList.toggle('on', r0 === 'account'); ac.setAttribute('aria-expanded', !!$('.menu-pop')); }
   $('#tabbar').innerHTML = TABS.map(t => { const n = NAV.find(x => x.h === t); return `<a class="tab ${active === t ? 'on' : ''}" href="${t}">${icon(n.i)}<span>${({ '排行榜': '排行', '我的書庫': '書庫' })[n.n] || n.n}</span></a>`; }).join('');
 }
 function renderCmpBar() {
@@ -758,8 +774,8 @@ function pageToday() {
       <div><div class="kicker tone-fg">專題</div><h4>當 AI 成為創意夥伴</h4><p class="desc">人機協作創意、創意自我效能，以及生成式 AI 的創意實驗。</p></div>
       <div class="foot"><p><span>${nCat('creativity')} 篇文獻</span></p><span class="get">查看</span></div></a>
   </div>`;
-  { const fy = forYou(4); h += `<section class="section">${secHead('為你推薦', fy.seeds ? `依你書庫裡的 ${fy.seeds} 篇文獻挑選` : '收藏幾篇文獻後，這裡會出現專屬推薦', fy.seeds ? '#/foryou' : '')}${fy.list.length ? `<div class="list">${fy.list.map(x => item(x.a, { reason: reasonOf(x) })).join('')}</div>` : `<div class="fy-empty">${icon('star')}<div><b>還不知道你喜歡什麼</b><p>在任何文獻旁按「取得」收藏，或給文獻評分、寫筆記，推薦就會越來越準。</p></div><a class="btn soft" href="#/charts">去逛排行榜</a></div>`}</section>`; }
-  if (WEEKLY.length) h += `<section class="section">${secHead('本週推薦', `每週一自動從 OpenAlex 挑選新發表的論文・更新於 ${esc(WK.updated || '')}`, '#/charts?tab=week')}<div class="list">${ALL.filter(a => a.weekly).sort((x, y) => x.wr - y.wr).slice(0, 5).map(a => item(a)).join('')}</div></section>`;
+  { const fy = forYou(4); const ok = fy.seeds || fy.hasI; h += `<section class="section">${secHead('為你推薦', ok ? `依你的研究興趣${fy.seeds ? `與書庫裡的 ${fy.seeds} 篇文獻` : ''}挑選` : '先選研究興趣，這裡會出現專屬推薦', ok ? '#/foryou' : '')}${!prefOf().done && !fy.hasI ? `<div class="fy-empty">${icon('lightbulb')}<div><b>你在研究什麼？</b><p>選幾個研究方向（人工智慧、財務、行銷…或自己輸入關鍵字），推薦會更準，也會每天找新論文。</p></div><button class="btn" data-action="int-open">選擇研究興趣</button></div>` : ''}${fy.list.length ? `<div class="list">${fy.list.map(x => item(x.a, { reason: reasonOf(x) })).join('')}</div>` : `<div class="fy-empty">${icon('star')}<div><b>還不知道你喜歡什麼</b><p>在任何文獻旁按「取得」收藏，或給文獻評分、寫筆記，推薦就會越來越準。</p></div><a class="btn soft" href="#/charts">去逛排行榜</a></div>`}</section>`; }
+  if (WEEKLY.length) h += `<section class="section">${secHead('本週推薦', `每週一自動從 OpenAlex 挑選新發表的論文・更新於 ${esc(WK.updated || '')}`, '#/charts?tab=week')}<div class="list">${weeklyForMe().slice(0, 5).map(x => item(x.a, { reason: x.why ? '符合你的興趣：' + x.why : '' })).join('')}</div></section>`;
   if (reading.length) h += `<section class="section">${secHead('繼續閱讀', '標記為「閱讀中」的文獻', '#/library')}<div class="list">${reading.slice(0, 4).map(a => item(a)).join('')}</div></section>`;
   h += `<section class="section">${secHead('本週熱門', '依引用、年份與關注度計算', '#/charts')}<div class="rows">${hot.slice(0, 9).map((a, i) => row(a, { rank: i + 1 })).join('')}</div></section>`;
   h += `<section class="section">${secHead('免費全文', `${pdfs.length} 篇可直接下載 PDF，存到書庫後可閱讀與翻譯`, '#/search?pdf=1')}<div class="list">${pdfs.slice(0, 5).map(a => item(a)).join('')}</div></section>`;
@@ -911,7 +927,7 @@ function pageArticle(id) {
   h += `<section class="section" id="noteSec">${secHead('我的閱讀', '自動儲存在這台電腦的瀏覽器')}
     <div class="hstack"><div class="status-seg" role="group" aria-label="閱讀狀態">${Object.entries(STATUS).map(([k, s]) => `<button class="${e.status === k ? 'on' : ''}" data-action="status" data-v="${k}" data-id="${esc(a.id)}" data-k="st-${k}" aria-pressed="${e.status === k}">${icon(s.icon)}${s.name}</button>`).join('')}</div>
       <span class="spacer"></span><div class="stars" role="group" aria-label="評分">${[1, 2, 3, 4, 5].map(n => `<button class="${n <= (e.rating || 0) ? 'on' : ''}" data-action="rate" data-v="${n}" data-id="${esc(a.id)}" data-k="rate-${n}" aria-label="${n} 顆星">${starSvg(n <= (e.rating || 0))}</button>`).join('')}</div></div>
-    ${hlsOf(a.id).length ? `<div class="hl-list"><div class="hstack"><b>PDF 重點（${hlsOf(a.id).length}）</b><span class="spacer"></span>${hasPdf(a.id) ? `<a class="btn plain" href="#/read/${esc(a.id)}">${icon('read')}回到閱讀器</a>` : ''}<button class="btn plain" data-action="hl-to-note" data-id="${esc(a.id)}">${icon('note')}加進筆記文字</button></div>${hlsOf(a.id).map(h => `<div class="hl-row"><span class="hl-dot hl-${h.color}"></span><div><small>第 ${h.p} 頁</small><p lang="en">${esc(h.text)}</p>${h.zh ? `<p class="zh">${esc(h.zh)}</p>` : ''}</div><button class="act" data-action="hl-del" data-id="${esc(a.id)}" data-v="${h.k}">刪除</button></div>`).join('')}</div>` : ''}
+    ${hlsOf(a.id).length ? `<div class="hl-list"><div class="hstack"><b>PDF 重點（${hlsOf(a.id).length}）</b><span class="spacer"></span>${hasPdf(a.id) ? `<a class="btn plain" href="#/read/${esc(a.id)}">${icon('read')}回到閱讀器</a>` : ''}<button class="btn plain" data-action="hl-to-note" data-id="${esc(a.id)}">${icon('note')}加進筆記文字</button></div>${hlsOf(a.id).map(h => `<div class="hl-row"><span class="hl-dot hl-${h.color}"></span><div><small>第 ${h.p} 頁${h.color === 'u' ? '・底線' : ''}</small><p lang="en">${esc(h.text)}</p>${h.zh ? `<p class="zh">${esc(h.zh)}</p>` : ''}${h.note ? `<p class="hl-memo">✎ ${esc(h.note)}</p>` : ''}</div><button class="act" data-action="hl-del" data-id="${esc(a.id)}" data-v="${h.k}">刪除</button></div>`).join('')}</div>` : ''}
     <textarea class="note mt" data-input="note" data-id="${esc(a.id)}" data-k="note" placeholder="寫下研究問題、方法、可引用的句子，或這篇對你論文的用處…">${esc(e.note || '')}</textarea>
     <div class="tags-edit">${(e.tags || []).map(t => `<span class="tag">#${esc(t)}<button data-action="untag" data-id="${esc(a.id)}" data-v="${esc(t)}" aria-label="移除標籤 ${esc(t)}">×</button></span>`).join('')}<input class="tag-input" data-input="tag" data-id="${esc(a.id)}" data-k="tag" placeholder="+ 標籤，按 Enter"></div>
     <p class="small muted" id="saveHint" style="margin:8px 0 0">${e.updated ? '上次更新：' + new Date(e.updated).toLocaleString('zh-TW') : '尚未建立筆記'}</p></section>`;
@@ -978,7 +994,7 @@ function pageExplore() {
   let h = `<div class="page-head"><div><div class="eyebrow">連網功能</div><h2>外部探索</h2></div></div>
   <div class="seg ext-tabs">${seg.map(([k, n]) => `<button class="${ui.ext === k ? 'on' : ''}" data-action="ext" data-v="${k}" data-k="ext-${k}">${n}</button>`).join('')}</div>`;
   if (ui.ext === 'openalex') {
-    h += `<form class="search-bar" data-form="oa">${icon('globe')}<input data-input="ext.q" data-k="extq" value="${esc(ext.q)}" placeholder="用英文關鍵字搜尋，例如 patent knowledge graph" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
+    h += `<form class="search-bar" data-form="oa">${icon('globe')}<input data-input="ext.q" data-k="extq" value="${esc(ext.q)}" placeholder="輸入中文或英文關鍵字，例如：專利知識圖譜、patent knowledge graph" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
     <div class="filters"><label class="pill">年份：<select data-input="ext.from" data-k="extfrom">${['2024', '2022', '2020', '2015', 'all'].map(y => `<option value="${y}" ${ext.from === y ? 'selected' : ''}>${y === 'all' ? '不限' : y + ' 以後'}</option>`).join('')}</select></label>
     <label class="pill">排序：<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label></div><div id="extResults">${extResultsHtml()}</div>`;
   } else if (ui.ext === 'doi') {
@@ -995,11 +1011,11 @@ function pageExplore() {
       <label>摘要<textarea class="note" name="abs"></textarea></label>
       <div class="sheet-actions"><button class="btn" type="submit">${icon('plus')}加入書庫</button></div></form>`;
   }
-  h += `<p class="notice mt">${icon('info')}<span>會把你輸入的關鍵字或 DOI 送到 OpenAlex／CrossRef 查詢。加入的文獻存在本機書庫。</span></p>`;
+  h += `<p class="notice mt">${icon('info')}<span>會把你輸入的關鍵字或 DOI 送到 OpenAlex／CrossRef 查詢；輸入中文時，會先送到 Google 翻譯（忙碌時改用 MyMemory）翻成英文。加入的文獻存在本機書庫。</span></p>`;
   return ['外部探索', h];
 }
 function doiHtml() { return ext.loading ? '<div class="spinner"></div>' : ext.err ? `<div class="empty">${icon('info')}<h4>無法辨識</h4><p>${esc(ext.err)}</p></div>` : ext.preview ? previewHtml(ext.preview) : ''; }
-function extResultsHtml() {
+function extResultsHtml0() {
   if (ext.loading) return '<div class="spinner"></div>';
   if (ext.err) return `<div class="empty">${icon('info')}<h4>搜尋失敗</h4><p>${esc(ext.err)}</p></div>`;
   if (!ext.results) return `<div class="empty">${icon('globe')}<h4>搜尋全世界的論文</h4><p>輸入英文關鍵字後按搜尋，結果可一鍵加入書庫。</p><div class="suggest" style="justify-content:center">${['patent knowledge graph', 'generative AI creativity', 'technology readiness level', 'LLM patent analysis', 'human-AI collaboration'].map(t => `<button class="pill" data-action="ext-term" data-v="${t}">${t}</button>`).join('')}</div></div>`;
@@ -1053,8 +1069,10 @@ function fromOpenAlex(w) {
     cite: w.cited_by_count || 0, en: invAbs(w.abstract_inverted_index), url: (w.primary_location && w.primary_location.landing_page_url) || w.doi, cat: 'other', topic: 'OpenAlex', ver: true };
 }
 async function runOpenAlex() {
-  const q = ext.q.trim(); if (!q) return;
-  ext.loading = true; ext.err = ''; updateExt();
+  let q = ext.q.trim(); if (!q) return;
+  ext.loading = true; ext.err = ''; ext.qEn = null; updateExt();
+  ext.trFail = false;
+  if (/[一-鿿]/.test(q)) { try { const en = await trToEn(q); if (en && !/[一-鿿]/.test(en)) { ext.qZh = q; ext.qEn = en; q = en; } else ext.trFail = true; } catch { ext.trFail = true; } }
   const params = new URLSearchParams({ search: q, 'per-page': '25' });
   if (ext.from !== 'all') params.set('filter', `from_publication_date:${ext.from}-01-01`);
   if (ext.sort === 'cited') params.set('sort', 'cited_by_count:desc'); if (ext.sort === 'new') params.set('sort', 'publication_date:desc');
@@ -1137,10 +1155,12 @@ function pageInsights() {
 function pageForYou() {
   const fy = forYou(24); const nHide = Object.keys(S.hide || {}).length;
   let h = `<div class="page-head"><div><div class="eyebrow">個人化</div><h2>為你推薦</h2></div>${nHide ? `<button class="btn plain" data-action="unhide-all">復原 ${nHide} 篇不感興趣</button>` : ''}</div>`;
-  if (!fy.seeds) return ['為你推薦', h + `<div class="empty">${icon('star')}<h4>先收藏幾篇文獻</h4><p>推薦會依你收藏、評分、寫筆記的文獻來挑選，不會把資料送到外部。</p><p class="mt"><a class="btn" href="#/charts">去逛排行榜</a></p></div>`];
-  h += `<div class="fy-head"><div><b>推薦依據</b><p>書庫裡的 ${fy.seeds} 篇文獻；評分高、有寫筆記、最近看過的影響較大。</p></div>${fy.topics.length ? `<div class="suggest">${fy.topics.map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div>` : ''}</div>`;
-  h += fy.list.length ? `<div class="list mt">${fy.list.map(x => item(x.a, { reason: reasonOf(x), dismiss: true })).join('')}</div>` : '<div class="empty"><h4>已經沒有新的推薦了</h4><p>你把相關的都收藏了！</p></div>';
-  h += `<p class="notice mt">${icon('info')}<span>推薦是依標題、摘要與主題的文字相似度計算，在你的瀏覽器裡完成。按「不感興趣」會把那篇移出推薦。</span></p>`;
+  if (!fy.seeds && !fy.hasI) return ['為你推薦', h + `<div class="empty">${icon('star')}<h4>先選研究興趣，或收藏幾篇文獻</h4><p>推薦會依你的研究興趣，以及收藏、評分、寫筆記的文獻來挑選。</p><p class="mt"><button class="btn" data-action="int-open">選擇研究興趣</button> <a class="btn soft" href="#/charts">去逛排行榜</a></p></div>`];
+  const pf = prefOf(); const ints = pf.cats.map(k => (CATS[k] || CATS.other).name).concat(pf.kw.map(k => k.zh));
+  h += `<div class="fy-head"><div class="hstack"><div style="flex:1"><b>推薦依據</b><p>${ints.length ? `研究興趣 ${ints.length} 項` : '尚未設定研究興趣'}${fy.seeds ? `・書庫裡的 ${fy.seeds} 篇文獻（評分高、有筆記、最近看過的影響較大）` : ''}</p></div><button class="btn soft" data-action="int-open">${icon('edit')}調整興趣</button></div>${ints.length ? `<div class="suggest">${ints.map(t => `<span class="pill on">${esc(t)}</span>`).join('')}</div>` : ''}${fy.topics.length ? `<div class="suggest">${fy.topics.map(t => `<span class="pill">${esc(t)}</span>`).join('')}</div>` : ''}</div>`;
+  h += liveHtml(); if (prefOf().kw.some(k => k.en)) setTimeout(loadLive, 0);
+  h += `<section class="section">${secHead('網站裡的推薦', '')}` + (fy.list.length ? `<div class="list">${fy.list.map(x => item(x.a, { reason: reasonOf(x), dismiss: true })).join('')}</div>` : '<div class="empty"><h4>已經沒有新的推薦了</h4><p>你把相關的都收藏了！</p></div>') + '</section>';
+  h += `<p class="notice mt">${icon('info')}<span>網站裡的推薦依研究興趣與標題、摘要的文字相似度計算，在你的瀏覽器裡完成；「最近的新論文」會把你的興趣關鍵字（英文）送到 OpenAlex 查詢，中文標題為機器翻譯。</span></p>`;
   return ['為你推薦', h];
 }
 
@@ -1180,12 +1200,15 @@ function pageAccount() {
     <form class="hstack" data-form="profile" style="max-width:520px"><input class="field" name="name" maxlength="40" value="${esc(m.guest ? S.profile.name : m.name)}" placeholder="你的名稱" style="flex:1" data-k="pname"><button class="btn" type="submit">儲存名稱</button></form>
     <div class="small muted" style="margin:18px 0 8px">頭像</div>
     <div class="av-pick big">${AVATARS.map((x, i) => `<button class="${m.avatar === i ? 'on' : ''}" data-action="pick-av" data-v="${i}" data-k="av-${i}" aria-pressed="${m.avatar === i}" title="${x[0]}">${avatar(i, 60)}<small>${x[0]}</small></button>`).join('')}</div></section>`;
+  h += `<section class="section">${secHead('研究興趣', '影響「為你推薦」與每天找的新論文')}<div class="int-box">${interestHtml()}</div></section>`;
+  h += `<section class="section">${secHead('閱讀外觀', '閱讀器的主題顏色、字體與字的大小')}<div class="rdp-box">${rdpHtml()}</div></section>`;
   h += `<section class="section">${secHead('偏好設定', '')}<div class="opt-list">
     <button class="opt" data-action="theme">${icon('moon')}<div style="flex:1"><b>深色模式</b><small>目前：${document.documentElement.classList.contains('dark') ? '深色' : '淺色'}</small></div></button>
     <button class="opt" data-action="menu-lang">${icon('translate')}<div style="flex:1"><b>語言與翻譯</b><small>介面繁體中文・翻譯引擎：${S.tr === 'builtin' ? '瀏覽器內建' : 'Google'}</small></div></button>
     <a class="opt" href="#/projects">${icon('folder')}<div style="flex:1"><b>專案</b><small>${S.proj.length} 個專案</small></div></a>
     <button class="opt" data-action="open-backup">${icon('download')}<div style="flex:1"><b>備份與還原</b><small>下載或匯入備份檔</small></div></button>
     <button class="opt" data-action="menu-help">${icon('help')}<div style="flex:1"><b>說明</b><small>匯入、專案、APA 與快捷鍵</small></div></button></div></section>`;
+  h += `<section class="section" id="guide">${secHead('使用說明', '第一次使用？照著 7 個步驟走一遍')}${guideHtml()}</section>`;
   h += installSection();
   if (!m.guest) h += `<section class="section">${secHead('帳號管理', '')}
     <div class="opt-list">${AUTH.user.providerData.some(p => p.providerId === 'password') ? `<button class="opt" data-action="reset-pw-me">${icon('lock')}<div><b>重設密碼</b><small>寄一封重設密碼的信到 ${esc(m.email)}</small></div></button>` : ''}
@@ -1384,13 +1407,13 @@ function acctMenu(anchor) {
   const m = me(); const r = anchor.getBoundingClientRect();
   const row = (act, ic, label, v = '', extra = '') => `<button role="menuitem" data-action="${act}" ${v ? `data-v="${v}"` : ''}>${icon(ic)}<span>${label}</span>${extra}</button>`;
   const el = document.createElement('div'); el.className = 'menu-pop'; el.setAttribute('role', 'menu');
-  el.innerHTML = `<div class="mp-head">${avatar(m.avatar, 34)}<div><b>${esc(m.name)}</b><small>${m.guest ? '訪客模式・資料存在這台電腦' : esc(m.email || '')}</small></div></div>
+  el.innerHTML = `<div class="mp-mail">${m.guest ? '訪客模式・資料存在這台電腦' : esc(m.email || m.name)}</div>
     ${row('menu-go', 'gear', '設定', '#/account', '<kbd>Ctrl ,</kbd>')}
-    ${row('menu-go', 'folder', '我的專案', '#/projects')}
-    ${row('menu-lang', 'globe', '語言與翻譯')}
-    ${row('menu-help', 'help', '說明')}
-    <a role="menuitem" href="https://github.com/Judy7113/litsearch/issues/new" target="_blank" rel="noopener">${icon('chat')}<span>傳送意見回饋</span><small>GitHub</small></a>
-    <hr>${isStandalone() ? '' : row('menu-install', 'download', '安裝成 App')}
+    ${row('rd-look', 'read', '閱讀外觀')}
+    ${row('menu-lang', 'globe', '語言')}
+    ${row('menu-help', 'help', '說明', '', '<span class="mp-chev">›</span>')}
+    <a role="menuitem" href="https://github.com/Judy7113/litsearch/issues/new" target="_blank" rel="noopener">${icon('chat')}<span>傳送意見回饋</span></a>
+    <hr>${row('menu-go', 'folder', '我的專案', '#/projects')}${isStandalone() ? '' : row('menu-install', 'download', '取得 App（安裝到桌面或手機）')}
     <hr>${m.guest ? row('menu-login', 'user', AUTH.enabled ? '登入／註冊' : '登入（尚未開啟）') : row('menu-logout', 'logout', '登出')}`;
   document.body.appendChild(el);
   const w = 272; el.style.width = w + 'px';
@@ -1419,6 +1442,132 @@ function helpSheet() {
 document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') { ev.preventDefault(); closeMenu(); go('#/account'); } });
 window.addEventListener('resize', closeMenu);
 
+/* ================= 研究興趣（影響為你推薦） ================= */
+const INTERESTS = [['人工智慧', 'artificial intelligence'], ['生成式 AI', 'generative AI large language model'], ['機器學習', 'machine learning'], ['財務金融', 'finance financial'], ['金融科技', 'fintech'], ['行銷', 'marketing consumer'], ['電子商務', 'e-commerce online platform'], ['供應鏈', 'supply chain'], ['醫療健康', 'healthcare health'], ['教育學習', 'education learning'], ['永續 ESG', 'sustainability ESG'], ['資訊安全', 'cybersecurity privacy'], ['區塊鏈', 'blockchain'], ['專利與創新', 'patent innovation'], ['人機互動', 'human-computer interaction'], ['組織管理', 'organization management'], ['決策科學', 'decision making'], ['創業', 'entrepreneurship startup']];
+const prefOf = () => (S.pref ||= { cats: [], kw: [], done: false });
+function interestHtml() {
+  const p = prefOf(); const has = k => p.kw.some(x => x.zh === k);
+  const custom = p.kw.filter(x => !INTERESTS.some(i => i[0] === x.zh));
+  return `<div class="int-group"><small>網站現有分類</small><div class="suggest">${Object.entries(CATS).map(([k, c]) => `<button class="pill ${p.cats.includes(k) ? 'on' : ''}" data-action="int-cat" data-v="${k}" aria-pressed="${p.cats.includes(k)}"><span class="nav-dot" style="--tone:${c.tone}"></span>${esc(c.name)}</button>`).join('')}</div></div>
+  <div class="int-group"><small>研究方向</small><div class="suggest">${INTERESTS.map(([zh]) => `<button class="pill ${has(zh) ? 'on' : ''}" data-action="int-kw" data-v="${esc(zh)}" aria-pressed="${has(zh)}">${esc(zh)}</button>`).join('')}</div></div>
+  <div class="int-group"><small>自己的關鍵字（中英文都可以，中文會自動翻成英文去找論文）</small>
+    ${custom.length ? `<div class="suggest">${custom.map(x => `<span class="pill on">${esc(x.zh)}${x.en && x.en !== x.zh ? ` <span class="muted-on">${esc(x.en)}</span>` : ''}<button data-action="int-del" data-v="${esc(x.zh)}" aria-label="移除 ${esc(x.zh)}">×</button></span>`).join('')}</div>` : ''}
+    <form class="hstack mt" data-form="int-add"><input class="field" name="kw" maxlength="40" placeholder="例如：專利知識圖譜、ESG 揭露、robo-advisor" style="flex:1"><button class="btn soft" type="submit">${icon('plus')}加入</button></form></div>`;
+}
+function refreshInterest() { document.querySelectorAll('.int-box').forEach(b => { b.innerHTML = interestHtml(); }); hydrateIcons(); ui.live = null; }
+function interestSheet() {
+  openSheet(`<h3>你的研究興趣</h3><p class="lead">選幾個方向，「為你推薦」會優先挑相關的論文，並每天上網找這些方向的新論文。之後可在「我的帳號」修改。</p>
+  <div class="int-box">${interestHtml()}</div><div class="sheet-actions"><button class="btn" data-action="int-done">完成</button></div>`);
+}
+async function trToEn(text) {
+  try {
+    const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=' + encodeURIComponent(text));
+    if (!r.ok) throw new Error('翻譯服務回應 ' + r.status);
+    const d = await r.json(); return (d[0] || []).map(x => x[0]).join('').trim();
+  } catch { return (await memoryTr(text, 'zh-TW|en')).trim(); }
+}
+async function addInterestKw(raw) {
+  const zh = raw.trim().slice(0, 40); if (!zh) return; const p = prefOf();
+  if (p.kw.some(x => x.zh === zh)) return toast('已經加過了');
+  let en = zh;
+  if (/[一-鿿]/.test(zh)) { try { en = await trToEn(zh); } catch { en = ''; } }
+  p.kw.push({ zh, en }); p.done = true; p.updated = Date.now(); saveState(); refreshInterest();
+  if (!en) toast('翻譯失敗，這個關鍵字只會比對中文', 3500);
+}
+// 每個興趣關鍵字拆成比對用的詞
+function interestToks() {
+  const p = prefOf();
+  return p.kw.map(k => {
+    const toks = new Set();
+    (String(k.en || '').toLowerCase().match(/[a-z][a-z-]{2,}/g) || []).forEach(w => { if (!STOP.has(w)) toks.add(w.replace(/(ies|es|s)$/, '')); });
+    String(k.zh || '').replace(/[^一-鿿]/g, ' ').split(/\s+/).forEach(seg => { for (let i = 0; i < seg.length - 1; i++) toks.add(seg.slice(i, i + 2)); });
+    return { zh: k.zh, toks: [...toks] };
+  }).filter(x => x.toks.length);
+}
+function interestScore(a, kwT) {
+  const p = prefOf(); const v = VEC && VEC.get(String(a.id)); let s = 0, why = '';
+  if (p.cats.includes(a.cat)) { s += .1; why = (CATS[a.cat] || CATS.other).name; }
+  if (v) kwT.forEach(k => { let m = 0; k.toks.forEach(t => { const x = v.get(t); if (x) m += x; }); m /= Math.sqrt(k.toks.length); if (m > .02) { s += m * .9; if (!why || m > .08) why = k.zh; } });
+  return [s, why];
+}
+// 依興趣上網找最近 45 天的新論文
+async function loadLive() {
+  const p = prefOf(); const kws = p.kw.filter(k => k.en).slice(0, 5);
+  const key = kws.map(k => k.en).join('|'); if (!key) return;
+  if (ui.live && ui.live.key === key) return;
+  ui.live = { key, loading: true, items: [] };
+  const since = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
+  try {
+    const res = await Promise.all(kws.map(k => fetch('https://api.openalex.org/works?' + new URLSearchParams({ search: k.en, filter: `from_publication_date:${since},type:article,has_abstract:true`, 'per-page': '4' })).then(r => r.ok ? r.json() : { results: [] }).then(d => (d.results || []).map(w => ({ ...fromOpenAlex(w), kw: k.zh }))).catch(() => [])));
+    const seen = new Set(); const items = [];
+    for (let i = 0; i < 4; i++) res.forEach(list => { const a = list[i]; if (a && !seen.has(a.doi || a.t)) { seen.add(a.doi || a.t); a.cat = guessCat(a.t + ' ' + (a.en || '')); a.topic = '興趣新論文'; items.push(a); } });
+    ui.live.items = items.slice(0, 12);
+    if (S.tr !== 'builtin') await Promise.all(ui.live.items.map(a => translate(a.t).then(z => { a.tz = z; }).catch(() => {})));
+  } catch (e) { ui.live.err = e.message; }
+  ui.live.loading = false;
+  if (parseHash().parts[0] === 'foryou') render();
+}
+function liveHtml() {
+  const p = prefOf();
+  if (!p.kw.some(k => k.en)) return '';
+  const L = ui.live;
+  let h = `<section class="section">${secHead('依你的興趣・最近的新論文', `每次打開時上網向 OpenAlex 查詢最近 45 天發表的論文・${p.kw.map(k => esc(k.zh)).join('、')}`)}`;
+  if (!L || L.loading) return h + '<div class="spinner"></div></section>';
+  if (!L.items.length) return h + `<p class="muted">${L.err ? '連不上 OpenAlex，請確認網路。' : '最近沒有找到相符的新論文，試試加別的關鍵字。'}</p></section>`;
+  return h + `<div class="list">${L.items.map((a, i) => { const ex = findExisting(a); return `<div class="item">${cover(a, 'md', false)}<div class="item-main"><span class="item-title">${esc(a.tz || a.t)}</span>${a.tz ? `<div class="item-en" lang="en">${esc(a.t)}</div>` : ''}
+    <div class="item-meta">${esc(a.j)} · ${a.y || '—'}${a.au ? ' · ' + esc(shortAu(a.au)) : ''}</div>
+    <div class="item-why">${icon('lightbulb')}<span>符合你的興趣：${esc(a.kw)}</span></div>
+    <div class="item-acts"><span class="badge warm">最新</span>${a.pdf ? '<span class="badge">免費 PDF</span>' : ''}${a.tz ? '<span class="txt">中文標題為機器翻譯</span>' : ''}${a.doi ? `<a class="act" href="https://doi.org/${esc(a.doi)}" target="_blank" rel="noopener noreferrer">${icon('external')}DOI</a>` : ''}</div></div>
+    <div class="item-side" style="display:flex">${ex ? `<a class="get on" href="#/article/${esc(ex.id)}">開啟</a>` : `<button class="get" data-action="live-add" data-v="${i}">取得</button>`}</div></div>`; }).join('')}</div></section>`;
+}
+
+/* ================= 閱讀外觀 ================= */
+const RDTHEMES = { white: { n: '白色', bg: '#ffffff', fg: '#1d1d1f', page: '#f2f2f5' }, paper: { n: '米白紙張', bg: '#fbf7ee', fg: '#2b2620', page: '#ece6d8' }, sepia: { n: '復古', bg: '#f3e9d2', fg: '#5b4636', page: '#e3d5b8' }, green: { n: '護眼', bg: '#e4eedc', fg: '#22311d', page: '#d0dfc6' }, blue: { n: '淡藍', bg: '#eaf1fa', fg: '#1c2a3b', page: '#d7e3f2' }, dark: { n: '夜間', bg: '#1f1f22', fg: '#e3e3e6', page: '#0e0e10' } };
+const RDFONTS = { serif: { n: '明體', en: 'Charter, Georgia, "Times New Roman", serif', zh: '"Noto Serif TC", "PMingLiU", "MingLiU", "Songti TC", serif' }, sans: { n: '黑體', en: 'system-ui, -apple-system, "Segoe UI", sans-serif', zh: '"Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif' }, kai: { n: '楷體', en: 'Georgia, "Times New Roman", serif', zh: '"BiauKai", "DFKai-SB", "Kaiti TC", "KaiTi", serif' } };
+const rdpOf = () => (S.rdp ||= { theme: 'white', font: 'serif', size: 16, lh: 1.8 });
+function applyRdp() {
+  const p = rdpOf(); const t = RDTHEMES[p.theme] || RDTHEMES.white; const f = RDFONTS[p.font] || RDFONTS.serif; const r = document.documentElement.style;
+  r.setProperty('--rd-bg', t.bg); r.setProperty('--rd-fg', t.fg); r.setProperty('--rd-page', t.page);
+  r.setProperty('--rd-en', f.en); r.setProperty('--rd-zh', f.zh); r.setProperty('--rd-fs', p.size + 'px'); r.setProperty('--rd-lh', p.lh);
+  document.documentElement.dataset.rdt = p.theme;
+}
+function rdpHtml() {
+  const p = rdpOf();
+  return `<div class="rdp-row"><small>主題顏色</small><div class="rdp-themes">${Object.entries(RDTHEMES).map(([k, t]) => `<button class="${p.theme === k ? 'on' : ''}" data-action="rdp" data-f="theme" data-v="${k}" aria-pressed="${p.theme === k}" style="background:${t.bg};color:${t.fg}"><b>Aa</b><small>${t.n}</small></button>`).join('')}</div></div>
+  <div class="rdp-row"><small>字體</small><div class="seg">${Object.entries(RDFONTS).map(([k, f]) => `<button class="${p.font === k ? 'on' : ''}" data-action="rdp" data-f="font" data-v="${k}" style="font-family:${f.zh.replace(/"/g, "'")}">${f.n}</button>`).join('')}</div></div>
+  <div class="rdp-row"><small>字的大小</small><div class="hstack"><button class="icon-btn rdp-step" data-action="rdp" data-f="size" data-v="-1" aria-label="字變小">A−</button><b class="rdp-size">${p.size}</b><button class="icon-btn rdp-step" data-action="rdp" data-f="size" data-v="1" aria-label="字變大">A+</button></div></div>
+  <div class="rdp-row"><small>行距</small><div class="seg">${[[1.6, '緊湊'], [1.8, '標準'], [2.1, '寬鬆']].map(([v, n]) => `<button class="${p.lh === v ? 'on' : ''}" data-action="rdp" data-f="lh" data-v="${v}">${n}</button>`).join('')}</div></div>
+  <div class="rdp-preview"><div class="para"><div class="en" lang="en">Generative AI <mark class="hl hl-y">reshapes how researchers search</mark>, read and organize the literature.</div><div class="zh">生成式 AI 正在改變研究者<mark class="hl hl-g">搜尋、閱讀與整理文獻</mark>的方式。</div></div></div>`;
+}
+function rdLookSheet() { openSheet(`<h3>閱讀外觀</h3><p class="lead">套用在「中英對照」與「只看中文」。「護眼」用柔和綠底並降低原文頁面亮度；「夜間」會把原文頁面反白。</p><div class="rdp-box">${rdpHtml()}</div>`); }
+
+/* ================= 使用說明 ================= */
+function guideHtml() {
+  const step = (n, t, body, open) => `<details class="guide" ${open ? 'open' : ''}><summary><span class="g-n">${n}</span>${t}</summary><div class="g-body">${body}</div></details>`;
+  return step(1, '先選研究興趣', '<p>在本頁「研究興趣」選幾個方向，或輸入自己的關鍵字（中文也可以）。「為你推薦」會優先挑相關論文，並每次上網找最近 45 天的新論文。</p>', true)
+    + step(2, '找文獻', '<p>「搜尋」找網站內的文獻；「外部探索」連到 OpenAlex 找全世界的論文，<b>可以直接輸入中文</b>，系統會先翻成英文再查。看到喜歡的按「取得」收進書庫。</p>')
+    + step(3, '匯入電腦裡的 PDF', '<p>書庫或專案頁按「匯入 PDF」，可一次拖很多檔案。有 DOI 會自動補齊書目，沒有的標「書目待確認」，到文獻頁按「編輯書目」修正。</p>')
+    + step(4, '閱讀、翻譯、劃重點', '<p>有 PDF 的文獻按「閱讀」。切到「中英對照」或「只看中文」，點段落就翻譯。選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記；按「備註」在旁邊寫筆記。右上「Aa」可調主題顏色、字體和字的大小。</p>')
+    + step(5, '專案與 APA 參考文獻', '<p>左側「專案」建立專案、分資料夾。專案頁最下方可複製 APA 第 7 版參考文獻（貼到 Word 保留斜體）、下載 Word、RIS 或 BibTeX。作者姓名是自動解析的，<b>投稿前請人工確認</b>。</p>')
+    + step(6, '帳號、同步與備份', '<p>登入後，收藏、筆記、重點、專案和偏好會同步到帳號，換電腦也看得到；<b>PDF 檔只存在這台電腦</b>，換電腦要重新匯入。沒登入時請記得用「備份與還原」下載備份檔。</p>')
+    + step(7, '裝成 App 與快捷鍵', '<p>可以「安裝成 App」放在桌面或手機主畫面，離線也能看已存的書庫。快捷鍵：<kbd>Ctrl K</kbd> 快速搜尋、<kbd>/</kbd> 搜尋頁、<kbd>Ctrl ,</kbd> 設定、<kbd>Esc</kbd> 關閉視窗。</p>');
+}
+
+/* ================= 外部探索：中文關鍵字 ================= */
+function extResultsHtml() {
+  const note = ext.trFail ? `<p class="tr-note">${icon('info')}<span>翻譯服務暫時無法使用，先用中文直接搜尋（多半是中文論文）。想找英文論文，請改輸入英文關鍵字，或稍後再試。</span></p>` : ext.qEn ? `<p class="tr-note">${icon('translate')}<span>已把「${esc(ext.qZh)}」翻成英文搜尋：<b lang="en">${esc(ext.qEn)}</b>（機器翻譯，結果不對可以直接改成英文關鍵字）</span></p>` : '';
+  return note + extResultsHtml0();
+}
+
+function weeklyForMe() {
+  const kwT = interestToks(); const hasI = prefOf().cats.length || kwT.length;
+  if (!VEC) buildVec();
+  return ALL.filter(a => a.weekly).map(a => { const [sc, why] = hasI ? interestScore(a, kwT) : [0, '']; return { a, sc, why }; }).sort((x, y) => (y.sc - x.sc) || (x.a.wr - y.a.wr));
+}
+function openHlNote(k) {
+  const p = $('#rdHlp'); if (!p) return; p.hidden = false; renderHlPanel();
+  const t = p.querySelector(`textarea[data-v="${k}"]`); if (t) { t.scrollIntoView({ block: 'center' }); t.focus(); }
+}
 /* ================= 閱讀器 ================= */
 const RD = { id: null, pdf: null, mode: 'page', zoom: 1, n: 0, paras: null, io: null, tio: null, auto: false, cur: 1, token: 0 };
 function loadScript(src) { return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('無法載入 ' + src)); document.head.appendChild(s); }); }
@@ -1444,7 +1593,9 @@ async function openReader(id) {
     <span class="rd-pg" id="rdPg">載入中…</span>
     <button class="btn soft" data-action="rd-auto" id="rdAuto" ${RD.mode === 'page' ? 'hidden' : ''}>${icon('translate')}${RD.auto ? '自動翻譯：開' : '自動翻譯'}</button>
     <label class="pill" title="翻譯引擎"><select data-input="tr-engine" aria-label="翻譯引擎"><option value="google" ${S.tr === 'google' ? 'selected' : ''}>Google 翻譯</option><option value="builtin" ${S.tr === 'builtin' ? 'selected' : ''}>瀏覽器內建（不外傳）</option></select></label>
-    <button class="btn soft" data-action="rd-hl" id="rdHlBtn">${icon('note')}重點 <b id="rdHlN">${hlsOf(id).length}</b></button>
+    <button class="btn soft rd-eye" data-action="rd-eye" aria-pressed="${rdpOf().theme === 'green'}" title="護眼模式：柔和綠底、降低亮度">${icon('lightbulb')}護眼</button>
+    <button class="btn soft rd-aa" data-action="rd-look" aria-label="閱讀外觀：主題顏色、字體、字的大小">Aa</button>
+    <button class="btn soft" data-action="rd-hl" id="rdHlBtn">${icon('note')}筆記與重點 <b id="rdHlN">${hlsOf(id).length}</b></button>
     <button class="icon-btn" data-action="pdf-download" data-id="${esc(id)}" aria-label="下載 PDF">${icon('download')}</button></div></div>
     <div class="rd-wrap"><div class="rd-body" id="rdBody"><div class="spinner"></div></div><aside class="rd-hlp" id="rdHlp" hidden></aside></div>`;
   try {
@@ -1539,7 +1690,7 @@ async function pumpTr() {
   }
 }
 /* ---------- 劃重點 ---------- */
-const HLC = { y: '黃色', g: '綠色', p: '粉紅' };
+const HLC = { y: '黃色', g: '綠色', p: '粉紅', u: '紅色底線' };
 const hlsOf = id => (S.lib[id] && S.lib[id].hl) || [];
 const normT = t => String(t || '').replace(/\s+/g, ' ').trim();
 function markPara(text, page, id) {
@@ -1547,7 +1698,7 @@ function markPara(text, page, id) {
   hlsOf(id).filter(h => h.p === page).forEach(h => { const i = text.indexOf(h.text); if (i >= 0 && !ranges.some(x => i < x[1] && i + h.text.length > x[0])) ranges.push([i, i + h.text.length, h]); });
   ranges.sort((a, b) => a[0] - b[0]);
   let out = '', pos = 0;
-  ranges.forEach(([a, b, h]) => { out += esc(text.slice(pos, a)) + `<mark class="hl hl-${h.color}" data-hl="${h.k}">${esc(text.slice(a, b))}</mark>`; pos = b; });
+  ranges.forEach(([a, b, h]) => { out += esc(text.slice(pos, a)) + `<mark class="hl hl-${h.color}${h.note ? ' has-note' : ''}" data-hl="${h.k}"${h.note ? ` title="備註：${esc(h.note)}"` : ''}>${esc(text.slice(a, b))}</mark>`; pos = b; });
   return out + esc(text.slice(pos));
 }
 function refreshMarks(page) {
@@ -1569,8 +1720,9 @@ function delHighlight(id, k) {
 }
 function renderHlPanel() {
   const el = $('#rdHlp'); const hs = hlsOf(RD.id);
-  el.innerHTML = `<div class="hlp-head"><b>我的重點</b><span class="muted small">${hs.length} 則</span><span class="spacer"></span><button class="icon-btn" data-action="rd-hl" aria-label="關閉">${icon('x')}</button></div>` +
-    (hs.length ? hs.map(h => `<div class="hlp-item"><button class="hlp-go" data-action="hl-go" data-v="${h.k}"><span class="hl-dot hl-${h.color}"></span><small>第 ${h.p} 頁</small><span class="hlp-t" lang="en">${esc(h.text)}</span>${h.zh ? `<span class="hlp-zh">${esc(h.zh)}</span>` : ''}</button><button class="act" data-action="hl-del" data-id="${esc(RD.id)}" data-v="${h.k}">刪除</button></div>`).join('')
+  const e0 = entry(RD.id) || {};
+  el.innerHTML = `<div class="hlp-note"><b>這篇的筆記</b><textarea class="note" data-input="rd-note" data-id="${esc(RD.id)}" placeholder="讀到一半的想法、研究問題、可引用的句子…">${esc(e0.note || '')}</textarea><small class="muted" id="rdNoteHint">自動儲存</small></div><div class="hlp-head"><b>我的重點</b><span class="muted small">${hs.length} 則</span><span class="spacer"></span><button class="icon-btn" data-action="rd-hl" aria-label="關閉">${icon('x')}</button></div>` +
+    (hs.length ? hs.map(h => `<div class="hlp-item"><button class="hlp-go" data-action="hl-go" data-v="${h.k}"><span class="hl-dot hl-${h.color}"></span><small>第 ${h.p} 頁</small><span class="hlp-t" lang="en">${esc(h.text)}</span>${h.zh ? `<span class="hlp-zh">${esc(h.zh)}</span>` : ''}</button><button class="act" data-action="hl-del" data-id="${esc(RD.id)}" data-v="${h.k}">刪除</button><textarea class="hlp-memo" data-input="hl-note" data-v="${h.k}" rows="2" placeholder="在旁邊寫備註…">${esc(h.note || '')}</textarea></div>`).join('')
       : `<p class="muted small" style="padding:4px 2px">${RD.mode === 'page' ? '切換到「中英對照」或「只看中文」，選取英文句子就能劃重點。' : '選取任一段英文文字，在跳出的小視窗選顏色就能劃重點。'}</p>`);
   hydrateIcons();
 }
@@ -1701,11 +1853,11 @@ document.addEventListener('click', ev => {
   const pal = ev.target.closest('[data-pal]');
   if (pal) { const it = palItems[+pal.dataset.pal]; closePalette(); it && it.run(); return; }
   const sw = ev.target.closest('.sel-pop [data-hlc]');
-  if (sw && POP && POP.canHl) { const h = addHighlight(POP.text, POP.p, sw.dataset.hlc, POP.zh); POP.hk = h.k; POP.canHl = false; getSelection().removeAllRanges(); const acts = $('.sel-pop .sp-acts'); if (acts) acts.innerHTML = '<span>✓ 已劃重點</span><span class="sep"></span><button data-sp="copy">複製</button>'; return; }
+  if (sw && POP && POP.canHl) { const h = addHighlight(POP.text, POP.p, sw.dataset.hlc, POP.zh); POP.hk = h.k; POP.canHl = false; getSelection().removeAllRanges(); const acts = $('.sel-pop .sp-acts'); if (acts) acts.innerHTML = '<span>✓ 已劃重點</span><span class="sep"></span><button data-sp="note">加備註</button><button data-sp="copy">複製</button>'; return; }
   const spb = ev.target.closest('.sel-pop [data-sp]');
-  if (spb && POP) { if (spb.dataset.sp === 'copy') { copyText(POP.text); hideSelPop(); } else if (spb.dataset.sp === 'del') { delHighlight(RD.id, POP.hk); hideSelPop(); toast('已移除重點'); } return; }
+  if (spb && POP) { if (spb.dataset.sp === 'copy') { copyText(POP.text); hideSelPop(); } else if (spb.dataset.sp === 'del') { delHighlight(RD.id, POP.hk); hideSelPop(); toast('已移除重點'); } else if (spb.dataset.sp === 'note') { const k = POP.hk; hideSelPop(); openHlNote(k); } return; }
   const mk = ev.target.closest('#rdBody mark.hl');
-  if (mk && getSelection().isCollapsed) { const h = hlsOf(RD.id).find(x => x.k === mk.dataset.hl); if (h) { POP = { text: h.text, hk: h.k, zh: h.zh }; const ctx = POP; const pop = showPop(mk.getBoundingClientRect(), `<div class="sp-acts"><span>重點・第 ${h.p} 頁</span><span class="sep"></span><button data-sp="del">移除重點</button><button data-sp="copy">複製</button></div><div class="sp-tr">${h.zh ? esc(h.zh) : '翻譯中…'}</div>`); if (!h.zh) popTranslate(pop, h.text, ctx); } return; }
+  if (mk && getSelection().isCollapsed) { const h = hlsOf(RD.id).find(x => x.k === mk.dataset.hl); if (h) { POP = { text: h.text, hk: h.k, zh: h.zh }; const ctx = POP; const pop = showPop(mk.getBoundingClientRect(), `<div class="sp-acts"><span>重點・第 ${h.p} 頁</span><span class="sep"></span><button data-sp="note">${h.note ? '改備註' : '備註'}</button><button data-sp="del">移除重點</button><button data-sp="copy">複製</button></div>${h.note ? `<div class="sp-memo">✎ ${esc(h.note)}</div>` : ''}<div class="sp-tr">${h.zh ? esc(h.zh) : '翻譯中…'}</div>`); if (!h.zh) popTranslate(pop, h.text, ctx); } return; }
   const para = ev.target.closest('.para');
   if (para && !getSelection().toString()) { if (para.dataset.tr !== 'ok' && para.dataset.tr !== 'q') trPara(para); else if (RD.mode === 'bi') { const z = para.querySelector('.zh'); z.hidden = !z.hidden; } return; }
   const t = ev.target.closest('[data-action]');
@@ -1722,7 +1874,7 @@ document.addEventListener('click', ev => {
     case 'rd-hl': { const p = $('#rdHlp'); p.hidden = !p.hidden; if (!p.hidden) renderHlPanel(); break; }
     case 'hl-go': hlGo(v); break;
     case 'hl-del': delHighlight(id, v); break;
-    case 'hl-to-note': { const a = BYID.get(id); const e = touch(id); const block = hlsOf(id).map(h => `・（第 ${h.p} 頁）${h.text}${h.zh ? `\n  譯：${h.zh}` : ''}`).join('\n'); e.note = (e.note ? e.note.trimEnd() + '\n\n' : '') + '【PDF 重點】\n' + block; e.saved = true; saveState(); render(); toast('已加進筆記'); break; }
+    case 'hl-to-note': { const a = BYID.get(id); const e = touch(id); const block = hlsOf(id).map(h => `・（第 ${h.p} 頁）${h.text}${h.zh ? `\n  譯：${h.zh}` : ''}${h.note ? `\n  備註：${h.note}` : ''}`).join('\n'); e.note = (e.note ? e.note.trimEnd() + '\n\n' : '') + '【PDF 重點】\n' + block; e.saved = true; saveState(); render(); toast('已加進筆記'); break; }
     case 'hide-rec': S.hide ||= {}; S.hide[id] = 1; saveState(); render(); toast('已移出推薦'); break;
     case 'unhide-all': S.hide = {}; saveState(); render(); break;
     case 'login-open': authSheet('login'); break;
@@ -1739,10 +1891,19 @@ document.addEventListener('click', ev => {
     case 'acct-menu': $('.menu-pop') ? closeMenu() : acctMenu(t); break;
     case 'menu-go': closeMenu(); go(v); break;
     case 'menu-lang': closeMenu(); langSheet(); break;
-    case 'menu-help': closeMenu(); helpSheet(); break;
+    case 'menu-help': closeMenu(); go('#/account'); setTimeout(() => { const g = $('#guide'); if (g) g.scrollIntoView({ block: 'start' }); }, 60); break;
     case 'menu-login': closeMenu(); if (AUTH.enabled) authSheet('login'); else go('#/account'); break;
     case 'menu-logout': closeMenu(); AUTH.fb.A.signOut(AUTH.fb.auth).then(() => { toast('已登出'); go('#/today'); }); break;
     case 'menu-install': closeMenu(); if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; updateInstallUi(); }); } else go('#/account'); break;
+    case 'int-open': interestSheet(); break;
+    case 'int-done': prefOf().done = true; S.pref.updated = Date.now(); saveState(); closeSheet(); ui.live = null; render(); break;
+    case 'int-cat': { const p = prefOf(); p.cats = p.cats.includes(v) ? p.cats.filter(x => x !== v) : p.cats.concat(v); p.done = true; p.updated = Date.now(); saveState(); refreshInterest(); break; }
+    case 'int-kw': { const p = prefOf(); if (p.kw.some(x => x.zh === v)) p.kw = p.kw.filter(x => x.zh !== v); else p.kw.push({ zh: v, en: (INTERESTS.find(i => i[0] === v) || [])[1] || v }); p.done = true; p.updated = Date.now(); saveState(); refreshInterest(); break; }
+    case 'int-del': { const p = prefOf(); p.kw = p.kw.filter(x => x.zh !== v); p.updated = Date.now(); saveState(); refreshInterest(); break; }
+    case 'live-add': { const a = ui.live && ui.live.items[+v]; if (a) { const n = addCustom({ ...a, tz: a.tz }); if (n) render(); } break; }
+    case 'rd-look': closeMenu(); rdLookSheet(); break;
+    case 'rd-eye': { const p = rdpOf(); if (p.theme === 'green') p.theme = p.prev && p.prev !== 'green' ? p.prev : 'white'; else { p.prev = p.theme; p.theme = 'green'; } p.updated = Date.now(); saveState(); applyRdp(); t.setAttribute('aria-pressed', p.theme === 'green'); toast(p.theme === 'green' ? '已開啟護眼模式' : '已關閉護眼模式'); break; }
+    case 'rdp': { const p = rdpOf(); const f = t.dataset.f; if (f === 'size') p.size = Math.max(12, Math.min(26, p.size + (+v))); else if (f === 'lh') p.lh = +v; else p[f] = v; p.updated = Date.now(); saveState(); applyRdp(); document.querySelectorAll('.rdp-box').forEach(b => { b.innerHTML = rdpHtml(); }); break; }
     case 'import-pdf': importSheet(v || ''); break;
     case 'pj-new': projNewSheet(id); break;
     case 'pj-pick': projPickSheet(id); break;
@@ -1825,6 +1986,12 @@ document.addEventListener('input', ev => {
   else if (k === 'note') {
     clearTimeout(noteTimer); const id = t.dataset.id; $('#saveHint').textContent = '儲存中…';
     noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; if (t.value) e.saved = true; saveState(); $('#saveHint').textContent = '已自動儲存 ' + new Date().toLocaleTimeString('zh-TW'); refreshGet(id); }, 400);
+  } else if (k === 'hl-note') {
+    clearTimeout(noteTimer); const hk = t.dataset.v;
+    noteTimer = setTimeout(() => { const e = S.lib[RD.id]; const h = e && (e.hl || []).find(x => x.k === hk); if (!h) return; h.note = t.value.trim(); e.updated = Date.now(); saveState(); const m = document.querySelector(`mark[data-hl="${hk}"]`); if (m) { m.classList.toggle('has-note', !!h.note); m.title = h.note ? '備註：' + h.note : ''; } }, 400);
+  } else if (k === 'rd-note') {
+    clearTimeout(noteTimer); const id = t.dataset.id; const hint = $('#rdNoteHint'); if (hint) hint.textContent = '儲存中…';
+    noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; e.saved = true; saveState(); if (hint) hint.textContent = '已自動儲存 ' + new Date().toLocaleTimeString('zh-TW'); }, 400);
   } else if (k === 'pj-q') { ui.pjQ = t.value; const el = $('#pjAddList'); if (el) { el.innerHTML = projAddList(t.dataset.pid); hydrateIcons(); } }
   else if (k.startsWith('ext.')) ext[k.slice(4)] = t.value;
 });
@@ -1881,6 +2048,7 @@ document.addEventListener('submit', ev => {
   if (f === 'login') return doAuth(() => AUTH.fb.A.signInWithEmailAndPassword(AUTH.fb.auth, fd.email.trim(), fd.password), sb);
   if (f === 'register') { AUTH.pending = { name: fd.name.trim(), avatar: ui.pickAv || 0 }; return doAuth(async () => { const c = await AUTH.fb.A.createUserWithEmailAndPassword(AUTH.fb.auth, fd.email.trim(), fd.password); await AUTH.fb.A.updateProfile(c.user, { displayName: fd.name.trim() }); AUTH.fb.A.sendEmailVerification(c.user).catch(() => {}); }, sb); }
   if (f === 'profile') { const n = (fd.name || '').trim().slice(0, 40); if (AUTH.user) { AUTH.profile = { ...(AUTH.profile || {}), name: n || me().name }; rememberProfile(); pushNow(); } else { S.profile.name = n; saveState(); } render(); toast('已儲存'); return; }
+  if (f === 'int-add') { const inp = ev.target.kw; const v = inp.value; inp.value = ''; addInterestKw(v); return; }
   if (f === 'proj') { const n = (fd.name || '').trim().slice(0, 60); if (!n) return toast('請輸入專案名稱'); if (ev.target.dataset.pid) { const p = projById(ev.target.dataset.pid); p.name = n; p.desc = (fd.desc || '').trim(); p.updated = Date.now(); saveState(); closeSheet(); render(); return; } const p = projCreate(n, (fd.desc || '').trim()); if (ev.target.dataset.aid) { projAdd(p.id, ev.target.dataset.aid); projPickSheet(ev.target.dataset.aid); render(); } else { closeSheet(); go('#/project/' + p.id); } return; }
   if (f === 'folder') { const p = projById(ev.target.dataset.pid); const n = (fd.name || '').trim().slice(0, 40); if (!p || !n) return; if (ev.target.dataset.fid) p.folders.find(x => x.id === ev.target.dataset.fid).name = n; else { const fo = { id: 'f' + Date.now().toString(36), name: n }; p.folders.push(fo); ui.pjFolder = fo.id; } p.updated = Date.now(); saveState(); closeSheet(); render(); return; }
   if (f === 'meta') { const a = S.custom.find(x => x.id === ev.target.dataset.id); if (!a) return; const doi = (fd.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim(); Object.assign(a, { t: fd.t.trim() || a.t, tz: fd.tz.trim() || null, au: fd.au.trim(), y: fd.y ? Number(fd.y) : null, j: fd.j.trim() || '未知來源', ja: abbrJ(fd.j.trim()), v: fd.v.trim() || null, p: fd.p.trim() || null, doi: doi || null, url: a.url || (doi ? 'https://doi.org/' + doi : null), chk: false }); saveState(); rebuildIndex(); closeSheet(); render(); toast('書目已更新'); return; }
@@ -1899,7 +2067,7 @@ window.addEventListener('hashchange', render);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => !S.theme && applyTheme());
 
 /* ================= 啟動 ================= */
-loadState(); rebuildIndex(); render(); applyTheme(); checkProxy(); initAuth();
+loadState(); rebuildIndex(); applyRdp(); render(); applyTheme(); checkProxy(); initAuth();
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('離線功能未啟用', e));
 window.addEventListener('offline', () => toast('目前離線：書庫、筆記與已存的 PDF 仍可使用'));
 })();
