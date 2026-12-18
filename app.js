@@ -4,10 +4,68 @@
 (() => {
 'use strict';
 
+/* ================= 介面語言：依翻譯表把畫面上的中文即時換掉 ================= */
+const LANGS = [['zh', '繁體中文', 'zh-TW'], ['en', 'English', 'en'], ['fr', 'Français', 'fr'], ['ja', '日本語', 'ja'], ['ko', '한국어', 'ko'], ['my', 'မြန်မာ', 'my'], ['th', 'ไทย', 'th'], ['vi', 'Tiếng Việt', 'vi'], ['id', 'Bahasa Indonesia', 'id'], ['ms', 'Bahasa Melayu', 'ms']];
+const LANG = (() => { const l = localStorage.getItem('ls-lang'); return LANGS.some(x => x[0] === l) ? l : 'zh'; })();
+const LOC = LANGS.find(x => x[0] === LANG)[2];
+const SPACED = !['zh', 'ja', 'th', 'my'].includes(LANG);
+const I18N = { dict: null, max: 0, obs: null, done: new WeakMap(), outs: new Set() };
+const RUN_RE = /[\u3400-\u9fff\u3000-\u303f\uff00-\uffef\u2026\u30fb\u2014\u2192\u2190\u00b7]+/g;
+const HAS_CJK = /[\u3400-\u9fff]/;
+function i18nRun(run) {
+  const D = I18N.dict; const core = run.trim(); if (!HAS_CJK.test(core)) return run;
+  if (D[core] != null) return D[core];
+  let out = '', i = 0, hit = 0, cjk = 0;
+  while (i < core.length) {
+    let done = false;
+    for (let L = Math.min(I18N.max, core.length - i); L >= 2; L--) { const k = core.substr(i, L); if (D[k] != null) { out += (SPACED && out && /[\w)”]$/.test(out) ? ' ' : '') + D[k]; hit += [...k].filter(c => HAS_CJK.test(c)).length; i += L; done = true; break; } }
+    if (!done) { const c = core[i]; if (HAS_CJK.test(c)) cjk++; out += c; i++; }
+  }
+  return hit && hit >= cjk ? out : run;   // 翻不到一半以上多半是使用者自己打的字，保留原文
+}
+function i18nText(s) {
+  if (!s || !HAS_CJK.test(s) || I18N.outs.has(s)) return s;
+  let out = s.replace(RUN_RE, (m, off) => {
+    let t = i18nRun(m); if (t === m || !SPACED) return t;
+    const prev = s[off - 1], next = s[off + m.length];
+    if (prev && /[\w)%]/.test(prev) && /^[\w(“"']/.test(t)) t = ' ' + t;
+    if (next && /[\w(]/.test(next) && /[\w)”"'.,:]$/.test(t)) t = t + ' ';
+    return t;
+  });
+  out = out.replace(/ {2,}/g, ' '); if (out !== s) I18N.outs.add(out); return out;
+}
+const I18N_SKIP = 'script,style,textarea,[contenteditable],[data-noi18n],.prose,.note,code.pj-in';
+function i18nNode(root) {
+  if (!I18N.dict || !root) return;
+  const tx = n => { if (I18N.done.get(n) === n.nodeValue) return; const v = i18nText(n.nodeValue); I18N.done.set(n, v); if (v !== n.nodeValue) n.nodeValue = v; };
+  if (root.nodeType === 3) { if (!root.parentElement || !root.parentElement.closest(I18N_SKIP)) tx(root); return; }
+  if (root.nodeType !== 1 || root.closest(I18N_SKIP)) return;
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode: n => n.nodeType === 1 ? (n.matches(I18N_SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT });
+  const list = []; let n; while ((n = tw.nextNode())) list.push(n);
+  list.forEach(tx);
+  [root, ...root.querySelectorAll('[placeholder],[title],[aria-label]')].forEach(el => { if (el.closest && el.closest('[data-noi18n]')) return; ['placeholder', 'title', 'aria-label'].forEach(a => { const v = el.getAttribute && el.getAttribute(a); if (v && HAS_CJK.test(v)) el.setAttribute(a, i18nText(v)); }); });
+}
+async function i18nInit() {
+  document.documentElement.lang = LOC;
+  if (LANG === 'zh') return;
+  try {
+    const r = await fetch(`i18n/${LANG}.json?v=${(document.querySelector('script[src^="app.js"]') || {}).src?.split('v=')[1] || ''}`); I18N.dict = await r.json();
+    I18N.max = Math.min(40, Math.max(...Object.keys(I18N.dict).map(k => k.length)));
+    i18nNode(document.body); { const t = i18nText(document.title); if (t !== document.title) document.title = t; }
+    I18N.obs = new MutationObserver(ms => ms.forEach(m => { if (m.type === 'characterData') i18nNode(m.target); else m.addedNodes.forEach(i18nNode); if (m.type === 'attributes') i18nNode(m.target); }));
+    I18N.obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+    new MutationObserver(() => { const t = i18nText(document.title); if (t !== document.title) document.title = t; }).observe(document.querySelector('title'), { childList: true });
+  } catch (e) { console.warn('i18n', e); }
+  document.documentElement.classList.remove('i18n-wait');
+}
+// 論文翻譯要翻成哪一種語言：預設跟介面語言一樣；英文介面預設翻成繁體中文
+const TR_TO = () => { const t = localStorage.getItem('ls-trto'); return LANGS.some(x => x[2] === t) ? t : (LANG === 'en' ? 'zh-TW' : LOC); };
+
 /* ================= 圖示 ================= */
 const P = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   back: '<path d="m15 18-6-6 6-6"/>',
+  filter: '<path d="M4 6h16M7 12h10M10 18h4"/>',
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   today: '<rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 2v4M16 2v4"/>',
@@ -129,6 +187,7 @@ function saveState(noPush) {
 
 const BASE = window.LS_DATA || [];
 const WK = window.LS_WEEKLY || { items: [] };
+if (LANG !== 'zh') BASE.concat(WK.items || []).forEach(a => { a.tz = null; if (LANG !== 'zh') a.zh = null; });
 const WEEKLY = (WK.items || []).map((a, i) => ({ ...a, weekly: true, wr: i + 1, isNew: true, top: false, score: a.score || 0, added: a.added || WK.updated }));
 let ALL = [], BYID = new Map(), VEC = null;
 function rebuildIndex() {
@@ -438,9 +497,9 @@ let builtin = null;
 async function getBuiltin() {
   if (builtin) return builtin;
   if (typeof Translator === 'undefined') throw new Error('這個瀏覽器沒有內建翻譯（需要 Chrome 138 以上）');
-  const av = await Promise.race([Translator.availability({ sourceLanguage: 'en', targetLanguage: 'zh-Hant' }), sleep(4000).then(() => 'timeout')]);
+  const av = await Promise.race([Translator.availability({ sourceLanguage: 'en', targetLanguage: TR_TO() === 'zh-TW' ? 'zh-Hant' : TR_TO() }), sleep(4000).then(() => 'timeout')]);
   if (av === 'unavailable' || av === 'timeout') throw new Error('內建翻譯目前無法使用');
-  builtin = await Translator.create({ sourceLanguage: 'en', targetLanguage: 'zh-Hant' });
+  builtin = await Translator.create({ sourceLanguage: 'en', targetLanguage: TR_TO() === 'zh-TW' ? 'zh-Hant' : TR_TO() });
   return builtin;
 }
 function chunks(text, max = 1800) {
@@ -464,16 +523,16 @@ async function googleTr(text) {
   const parts = [];
   for (const c of chunks(text)) {
     try {
-      const r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-TW&dt=t&q=' + encodeURIComponent(c));
+      const r = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${TR_TO()}&dt=t&q=` + encodeURIComponent(c));
       if (!r.ok) throw new Error('Google 翻譯回應 ' + r.status);
       const d = await r.json(); parts.push((d[0] || []).map(x => x[0]).join(''));
-    } catch (e) { parts.push(await memoryTr(c, 'en|zh-TW')); }
+    } catch (e) { parts.push(await memoryTr(c, 'en|' + TR_TO())); }
   }
   return parts.join('');
 }
 async function translate(text) {
   text = String(text || '').trim(); if (!text) return '';
-  const k = S.tr + ':' + hashStr(text);
+  const k = S.tr + ':' + (TR_TO() === 'zh-TW' ? '' : TR_TO() + ':') + hashStr(text);
   if (trMem.has(k)) return trMem.get(k);
   try { const c = await DB.get('tr', k); if (c) { trMem.set(k, c); return c; } } catch {}
   let out;
@@ -594,7 +653,7 @@ async function pushNow() {
   if (!AUTH.user || !AUTH.fb) return;
   const { F, db } = AUTH.fb;
   const data = JSON.stringify({ lib: S.lib, custom: S.custom, history: S.history, compare: S.compare, theme: S.theme, hide: S.hide || {}, proj: S.proj || [], pref: S.pref, rdp: S.rdp, sharePdf: S.sharePdf, tr: S.tr, tbl: S.tbl || {} });
-  try { await F.setDoc(F.doc(db, 'users', AUTH.user.uid), { profile: AUTH.profile, data, updated: F.serverTimestamp() }); setSync('已同步 ' + new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })); }
+  try { await F.setDoc(F.doc(db, 'users', AUTH.user.uid), { profile: AUTH.profile, data, updated: F.serverTimestamp() }); setSync('已同步 ' + new Date().toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })); }
   catch (e) { console.error(e); setSync('同步失敗：' + authMsg(e)); }
 }
 function rememberProfile() { if (AUTH.user) { S.acct = AUTH.profile; saveState(true); } }
@@ -769,7 +828,7 @@ function pageToday() {
   const newest = ALL.filter(a => a.isNew || a.custom).sort(byAdded).slice(0, 12);
   const reading = Object.entries(S.lib).filter(([, e]) => e.status === 'reading').map(([id]) => BYID.get(id)).filter(Boolean);
   const pc = CATS.patent, cc = CATS.creativity;
-  let h = `<div class="page-head"><div><div class="eyebrow">${d.getMonth() + 1}月${d.getDate()}日 星期${wk}</div><h2>今日</h2></div><a class="avatar" href="#/account" aria-label="我的帳號">${avatar(me().avatar, 40)}</a></div>
+  let h = `<div class="page-head"><div><div class="eyebrow" data-noi18n>${LANG === 'zh' ? `${d.getMonth() + 1}月${d.getDate()}日 星期${wk}` : d.toLocaleDateString(LOC, { weekday: 'long', month: 'long', day: 'numeric' })}</div><h2>今日</h2></div><a class="avatar" href="#/account" aria-label="我的帳號">${avatar(me().avatar, 40)}</a></div>
   <div class="today-grid">
     <a class="story wide dark" href="#/article/${esc(top.id)}"><div class="art">${waves('hero', '#ffffff', 22, .22)}</div>
       <div><div class="kicker">編輯精選・本週最多人關注</div><h4>${esc(mainTitle(top))}</h4>${top.tz ? `<p class="desc" lang="en">${esc(top.t)}</p>` : ''}</div>
@@ -861,15 +920,19 @@ function pageSearch() {
   if (ui.scope === 'world') {
     return ['搜尋文獻', `<div class="page-head"><div><div class="eyebrow">OpenAlex・超過兩億篇論文</div><h2>搜尋文獻</h2></div></div>${scope}
     <form class="search-bar" data-form="world">${icon('globe')}<input id="q" type="search" data-input="q" data-k="q" value="${esc(ui.q)}" placeholder="輸入中文或英文關鍵字，按 Enter 搜尋，例如：專利知識圖譜" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
-    <div class="filters ext-f"><span class="pill yr">年份 <input type="number" min="1900" max="2100" placeholder="不限" data-input="ext.from" data-k="extfrom" value="${esc(ext.from === 'all' ? '' : ext.from)}"> – <input type="number" min="1900" max="2100" placeholder="不限" data-input="ext.to" data-k="extto" value="${esc(ext.to)}"></span>
-    ${ext.jid ? `<span class="pill on">${icon('book')}${esc(ext.jname)}<button class="x" data-action="ext-jclear" aria-label="取消限定期刊">${icon('x')}</button></span>` : `<button class="pill" data-action="ext-journal">${icon('book')}限定期刊</button>`}
-    <label class="pill ${ext.method ? 'on' : ''}"><select data-input="ext.method" data-k="extmethod"><option value="">研究方法：不限</option>${Object.entries(EXT_METHODS).map(([k, [n]]) => `<option value="${k}" ${ext.method === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="pill ${ext.type ? 'on' : ''}"><select data-input="ext.type" data-k="exttype"><option value="">文獻類型：不限</option>${Object.entries(EXT_TYPES).map(([k, [n]]) => `<option value="${k}" ${ext.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
-    <label class="pill ${ext.cite ? 'on' : ''}"><select data-input="ext.cite" data-k="extcite"><option value="">引用次數：不限</option>${[10, 50, 100, 500].map(n => `<option value="${n}" ${String(ext.cite) === String(n) ? 'selected' : ''}>至少 ${n} 次</option>`).join('')}</select></label>
-    <button class="pill ${ext.oa ? 'on' : ''}" data-action="ext-oa" aria-pressed="${ext.oa}">免費全文</button>
-    <span class="spacer"></span><label class="pill">排序：<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label>
-    ${ext.to || ext.jid || ext.method || ext.type || ext.cite || ext.oa || ext.from !== '2020' ? '<button class="btn plain" data-action="ext-reset">清除條件</button>' : ''}</div>
-    ${ext.method ? `<p class="small muted" style="margin:-4px 0 10px">研究方法是用標題與摘要裡的關鍵字判斷（${esc(EXT_METHODS[ext.method][1].split('|').join('、'))}），可能有漏找或誤判。</p>` : ''}
+    ${(() => { const nOn = [ext.to || ext.from !== '2020', ext.jid, ext.method, ext.type, ext.cite, ext.oa].filter(Boolean).length; return `<div class="xf">
+      <div class="xf-head"><b>${icon('filter')}篩選條件</b>${nOn ? `<span class="xf-n">${nOn}</span><button class="xf-clear" data-action="ext-reset">清除</button>` : ''}
+        <label class="xf-sort">排序<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label></div>
+      <div class="xf-grid">
+        <div class="xf-f"><span>出版年份</span><div class="xf-in xf-yr ${ext.to || ext.from !== '2020' ? 'on' : ''}"><input type="number" min="1900" max="2100" placeholder="最早" data-input="ext.from" data-k="extfrom" value="${esc(ext.from === 'all' ? '' : ext.from)}"><i>至</i><input type="number" min="1900" max="2100" placeholder="最新" data-input="ext.to" data-k="extto" value="${esc(ext.to)}"></div></div>
+        <div class="xf-f"><span>期刊</span>${ext.jid ? `<div class="xf-in on xf-jn"><b title="${esc(ext.jname)}">${esc(ext.jname)}</b><button data-action="ext-jclear" aria-label="取消限定期刊">${icon('x')}</button></div>` : `<button class="xf-in xf-btn" data-action="ext-journal">不限<em>選擇</em></button>`}</div>
+        <div class="xf-f"><span>研究方法</span><select class="xf-in ${ext.method ? 'on' : ''}" data-input="ext.method" data-k="extmethod"><option value="">不限</option>${Object.entries(EXT_METHODS).map(([k, [n]]) => `<option value="${k}" ${ext.method === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="xf-f"><span>文獻類型</span><select class="xf-in ${ext.type ? 'on' : ''}" data-input="ext.type" data-k="exttype"><option value="">不限</option>${Object.entries(EXT_TYPES).map(([k, [n]]) => `<option value="${k}" ${ext.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+        <div class="xf-f"><span>被引用次數</span><select class="xf-in ${ext.cite ? 'on' : ''}" data-input="ext.cite" data-k="extcite"><option value="">不限</option>${[10, 50, 100, 500].map(n => `<option value="${n}" ${String(ext.cite) === String(n) ? 'selected' : ''}>至少 ${n} 次</option>`).join('')}</select></div>
+        <div class="xf-f"><span>全文</span><button class="xf-in xf-tg ${ext.oa ? 'on' : ''}" data-action="ext-oa" role="switch" aria-checked="${ext.oa}"><i></i>只看免費全文</button></div>
+      </div>
+      ${ext.method ? `<p class="xf-note">研究方法是用標題與摘要裡的關鍵字判斷（${esc(EXT_METHODS[ext.method][1].split('|').join('、'))}），可能有漏找或誤判。</p>` : ''}
+    </div>`; })()}
     <div id="extResults">${extResultsHtml()}</div><p class="notice mt">${icon('info')}<span>會把關鍵字送到 OpenAlex 查詢；輸入中文時會先用 Google 翻譯（忙碌時改用 MyMemory）翻成英文，翻譯結果請人工確認。按「取得」會加入你的書庫。</span></p>`];
   }
   let h = `<div class="page-head"><div><div class="eyebrow">${ALL.length} 篇文獻</div><h2>搜尋文獻</h2></div></div>${scope}
@@ -955,7 +1018,7 @@ function pageArticle(id) {
     ${hlsOf(a.id).length ? `<div class="hl-list"><div class="hstack"><b>PDF 重點（${hlsOf(a.id).length}）</b><span class="spacer"></span>${hasPdf(a.id) ? `<a class="btn plain" href="#/read/${esc(a.id)}">${icon('read')}回到閱讀器</a>` : ''}<button class="btn plain" data-action="hl-to-note" data-id="${esc(a.id)}">${icon('note')}加進筆記文字</button></div>${hlsOf(a.id).map(h => `<div class="hl-row"><span class="hl-dot hl-${h.color}"></span><div><small>第 ${h.p} 頁${h.color === 'u' ? '・底線' : ''}</small><p lang="en">${esc(h.text)}</p>${h.zh ? `<p class="zh">${esc(h.zh)}</p>` : ''}${h.note ? `<p class="hl-memo">✎ ${esc(h.note)}</p>` : ''}</div><button class="act" data-action="hl-del" data-id="${esc(a.id)}" data-v="${h.k}">刪除</button></div>`).join('')}</div>` : ''}
     <textarea class="note mt" data-input="note" data-id="${esc(a.id)}" data-k="note" placeholder="寫下研究問題、方法、可引用的句子，或這篇對你論文的用處…">${esc(e.note || '')}</textarea>
     <div class="tags-edit">${(e.tags || []).map(t => `<span class="tag">#${esc(t)}<button data-action="untag" data-id="${esc(a.id)}" data-v="${esc(t)}" aria-label="移除標籤 ${esc(t)}">×</button></span>`).join('')}<input class="tag-input" data-input="tag" data-id="${esc(a.id)}" data-k="tag" placeholder="+ 標籤，按 Enter"></div>
-    <p class="small muted" id="saveHint" style="margin:8px 0 0">${e.updated ? '上次更新：' + new Date(e.updated).toLocaleString('zh-TW') : '尚未建立筆記'}</p></section>`;
+    <p class="small muted" id="saveHint" style="margin:8px 0 0">${e.updated ? '上次更新：' + new Date(e.updated).toLocaleString(LOC) : '尚未建立筆記'}</p></section>`;
   h += `<section class="section">${secHead('引用格式', '作者姓名由原始資料自動解析，投稿前請核對')}
     <div class="cite-box"><div class="cite-tools"><div class="seg">${fmts.map(([k, n]) => `<button class="${ui.cite === k ? 'on' : ''}" data-action="cite" data-v="${k}" data-k="cite-${k}">${n}</button>`).join('')}</div>
     <button class="btn plain" data-action="copy-cite">${icon('copy')}複製</button></div><pre id="citeText">${esc(cite(a, ui.cite))}</pre></div></section>`;
@@ -1372,7 +1435,7 @@ function pageProjects() {
     const arts = projList(p.id, true); const nPdf = arts.filter(a => hasPdf(a.id)).length;
     return `<a class="pj-card" href="#/project/${esc(p.id)}"><div class="pj-covers">${arts.slice(0, 3).map(a => cover(a, 'sm', false)).join('') || `<span class="pj-ph">${icon('folder')}</span>`}</div>
       <b>${esc(p.name)}${isTeam(p) ? ` <span class="badge team">${icon('user')}共用・${p.memberIds.length} 人</span>` : ''}</b>${p.desc ? `<small class="pj-desc">${esc(p.desc)}</small>` : ''}
-      <small>${arts.length} 篇・${p.folders.length} 個資料夾・${nPdf} 份 PDF</small><small class="muted">更新於 ${new Date(p.updated).toLocaleDateString('zh-TW')}</small></a>`;
+      <small>${arts.length} 篇・${p.folders.length} 個資料夾・${nPdf} 份 PDF</small><small class="muted">更新於 ${new Date(p.updated).toLocaleDateString(LOC)}</small></a>`;
   }).join('')}</div>`;
   return ['專案', h];
 }
@@ -1566,7 +1629,7 @@ function teamSheet(pid) {
   openSheet(`<div class="team-sheet" data-pid="${esc(pid)}"><h3>共用：${esc(p.name)}</h3><p class="lead">把邀請連結傳給組員，對方登入後就會加入。連結請只傳給要邀請的人。</p>
   <div class="hstack"><input class="field" readonly value="${esc(inviteUrl(p))}" style="flex:1" onclick="this.select()"><button class="btn" data-action="team-copy" data-v="${esc(pid)}">${icon('copy')}複製連結</button></div>
   ${own ? `<p class="small muted mt">連結外流了？<button class="btn plain" data-action="team-recode" data-v="${esc(pid)}" style="padding:0">重設邀請連結</button>（舊連結會失效，已加入的成員不受影響）</p>` : ''}
-  <h4 class="mt">成員（${mem.length} 人）</h4><div class="rows">${mem.map(([uid, m]) => `<div class="row">${avatar(m.avatar || 0, 34)}<div class="row-main"><div class="row-title">${esc(m.name || '成員')}${AUTH.user && uid === AUTH.user.uid ? '（你）' : ''}</div><div class="row-sub">${uid === p.owner ? '建立者' : '成員'}・${new Date(m.t || Date.now()).toLocaleDateString('zh-TW')} 加入</div></div>${own && uid !== p.owner ? `<button class="act" data-action="team-kick" data-v="${esc(pid)}" data-id="${esc(uid)}">移除</button>` : ''}</div>`).join('')}</div>
+  <h4 class="mt">成員（${mem.length} 人）</h4><div class="rows">${mem.map(([uid, m]) => `<div class="row">${avatar(m.avatar || 0, 34)}<div class="row-main"><div class="row-title">${esc(m.name || '成員')}${AUTH.user && uid === AUTH.user.uid ? '（你）' : ''}</div><div class="row-sub">${uid === p.owner ? '建立者' : '成員'}・${new Date(m.t || Date.now()).toLocaleDateString(LOC)} 加入</div></div>${own && uid !== p.owner ? `<button class="act" data-action="team-kick" data-v="${esc(pid)}" data-id="${esc(uid)}">移除</button>` : ''}</div>`).join('')}</div>
   <p class="notice mt">${icon('info')}<span>共享：文獻、資料夾、引用的句子、PDF（${Object.keys(p.files).length} 份已分享）。不共享：個人筆記與螢光筆重點。</span></p>
   <div class="lg-pref mt"><div><b>自動分享我的 PDF</b><small>請只分享開放取用或你有權分享的檔案；學校資料庫的付費論文請組員各自下載。<button class="btn plain" data-action="legal" data-v="copy" style="padding:0">著作權注意事項</button></small></div>${sw(S.sharePdf !== false, 'pv-share', '自動分享我的 PDF')}</div></div>`);
 }
@@ -1818,10 +1881,12 @@ function acctMenu(anchor) {
   hydrateIcons(); const f = el.querySelector('button'); f && f.focus();
 }
 function langSheet() {
-  openSheet(`<h3>語言與翻譯</h3><p class="lead">介面目前提供繁體中文。英文論文可以在閱讀器與摘要翻譯成繁體中文。</p>
-  <div class="opt-list"><div class="opt">${icon('globe')}<div style="flex:1"><b>介面語言</b><small>繁體中文（台灣）</small></div>${icon('check')}</div>
-  <label class="opt">${icon('translate')}<div style="flex:1"><b>翻譯引擎</b><small>Google 較準，但文字會送到 Google；瀏覽器內建不外傳，但不是每個瀏覽器都有</small></div>
-    <select class="field" style="width:auto" data-input="tr-engine"><option value="google" ${S.tr !== 'builtin' ? 'selected' : ''}>Google 翻譯</option><option value="builtin" ${S.tr === 'builtin' ? 'selected' : ''}>瀏覽器內建</option></select></label></div>`);
+  openSheet(`<h3>語言與翻譯</h3><p class="lead">選擇網站介面的語言。中文以外的語言是機器翻譯，可能有不通順的地方。</p>
+  <div class="opt-list lang-list" data-noi18n>${LANGS.map(([k, n, loc]) => `<button class="opt" data-action="set-lang" data-v="${k}" aria-pressed="${LANG === k}">${icon(LANG === k ? 'check' : 'globe')}<div><b>${n}</b></div></button>`).join('')}</div>
+  <h4 class="mt">論文翻譯成</h4><p class="small muted">閱讀器、摘要和劃重點時，英文要翻成哪一種語言。</p>
+  <select class="field" data-input="tr-to" data-noi18n>${LANGS.map(([k, n, loc]) => `<option value="${loc}" ${TR_TO() === loc ? 'selected' : ''}>${n}</option>`).join('')}</select>
+  <label class="opt mt">${icon('translate')}<div style="flex:1"><b>翻譯引擎</b><small>Google 較準，但文字會送到 Google；瀏覽器內建不外傳，但不是每個瀏覽器都有</small></div>
+    <select class="field" style="width:auto" data-input="tr-engine"><option value="google" ${S.tr !== 'builtin' ? 'selected' : ''}>Google 翻譯</option><option value="builtin" ${S.tr === 'builtin' ? 'selected' : ''}>瀏覽器內建</option></select></label>`);
 }
 document.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') { ev.preventDefault(); closeMenu(); go('#/account'); } });
 window.addEventListener('resize', closeMenu);
@@ -2487,6 +2552,7 @@ document.addEventListener('click', ev => {
     case 'acct-menu': $('.menu-pop') ? closeMenu() : acctMenu(t); break;
     case 'menu-go': closeMenu(); go(v); break;
     case 'menu-lang': closeMenu(); langSheet(); break;
+    case 'set-lang': if (v !== LANG) { localStorage.setItem('ls-lang', v); location.reload(); } else closeSheet(); break;
     case 'menu-help': closeMenu(); go('#/help'); break;
     case 'menu-login': closeMenu(); if (AUTH.enabled) authSheet('login'); else go('#/account'); break;
     case 'menu-logout': closeMenu(); AUTH.fb.A.signOut(AUTH.fb.auth).then(() => { toast('已登出'); go('#/today'); }); break;
@@ -2615,19 +2681,20 @@ document.addEventListener('input', ev => {
   if (k === 'q') { ui.q = t.value; ui.limit = 30; if (ev.isComposing) return; clearTimeout(qTimer); qTimer = setTimeout(updateSearch, 120); }
   else if (k === 'note') {
     clearTimeout(noteTimer); const id = t.dataset.id; $('#saveHint').textContent = '儲存中…';
-    noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; if (t.value) e.saved = true; saveState(); $('#saveHint').textContent = '已自動儲存 ' + new Date().toLocaleTimeString('zh-TW'); refreshGet(id); }, 400);
+    noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; if (t.value) e.saved = true; saveState(); $('#saveHint').textContent = '已自動儲存 ' + new Date().toLocaleTimeString(LOC); refreshGet(id); }, 400);
   } else if (k === 'hl-note') {
     clearTimeout(noteTimer); const hk = t.dataset.v;
     noteTimer = setTimeout(() => { const e = S.lib[RD.id]; const h = e && (e.hl || []).find(x => x.k === hk); if (!h) return; h.note = t.value.trim(); e.updated = Date.now(); saveState(); const m = document.querySelector(`mark[data-hl="${hk}"]`); if (m) { m.classList.toggle('has-note', !!h.note); m.title = h.note ? '備註：' + h.note : ''; } }, 400);
   } else if (k === 'rd-note') {
     clearTimeout(noteTimer); const id = t.dataset.id; const hint = $('#rdNoteHint'); if (hint) hint.textContent = '儲存中…';
-    noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; e.saved = true; saveState(); if (hint) hint.textContent = '已自動儲存 ' + new Date().toLocaleTimeString('zh-TW'); }, 400);
+    noteTimer = setTimeout(() => { const e = touch(id); e.note = t.value; e.saved = true; saveState(); if (hint) hint.textContent = '已自動儲存 ' + new Date().toLocaleTimeString(LOC); }, 400);
   } else if (k === 'pj-q') { ui.pjQ = t.value; const el = $('#pjAddList'); if (el) { el.innerHTML = projAddList(t.dataset.pid); hydrateIcons(); } }
   else if (k.startsWith('ext.')) ext[k.slice(4)] = t.value;
 });
 document.addEventListener('compositionend', ev => { if (ev.target.dataset && ev.target.dataset.input === 'q') { ui.q = ev.target.value; clearTimeout(qTimer); qTimer = setTimeout(updateSearch, 60); } });
 document.addEventListener('change', ev => {
   const t = ev.target, k = t.dataset.input; if (!k) return;
+  if (k === 'tr-to') { localStorage.setItem('ls-trto', t.value); builtin = null; trMem.clear(); document.querySelectorAll('.para').forEach(p => { if (p.dataset.tr === 'ok') { p.dataset.tr = ''; const z = p.querySelector('.zh'); if (z) { z.hidden = true; z.textContent = ''; } } }); toast('之後的翻譯會用新的語言'); return; }
   if (k === 'chartCat') { ui.chartCat = t.value; ui.limit = 30; render(); }
   else if (k === 'tb-pick') { const tb = tblOf(t.dataset.v); if (t.checked) delete tb.off[t.dataset.id]; else tb.off[t.dataset.id] = true; ui.pickOpen = true; tbTouch(tb); render(); }
   else if (k === 'tb-pj') { ui.tbPj = t.value; tbReaderSheet(ui.tbQ); }
@@ -2708,7 +2775,7 @@ window.addEventListener('hashchange', render);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => !S.theme && applyTheme());
 
 /* ================= 啟動 ================= */
-loadState(); rebuildIndex(); applyRdp(); render(); applyTheme(); checkProxy(); initAuth();
+loadState(); rebuildIndex(); applyRdp(); render(); applyTheme(); checkProxy(); initAuth(); i18nInit();
 setTimeout(() => { if (!AUTH.enabled || AUTH.err) maybeOnboard(); }, 1200);
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('離線功能未啟用', e));
 window.addEventListener('offline', () => toast('目前離線：書庫、筆記與已存的 PDF 仍可使用'));
