@@ -964,9 +964,81 @@ function pageCompare() {
   g += rowH('期刊', a => esc(a.j)) + rowH('年份', a => a.y || '—') + rowH('作者', a => esc(shortAu(a.au) || '—')) + rowH('分類', a => esc((CATS[a.cat] || CATS.other).name)) + rowH('研究方法', a => esc(a.m || '未標註'));
   g += rowH('全文', a => hasPdf(a.id) ? `<a href="#/read/${esc(a.id)}">已存，閱讀</a>` : a.pdf ? '免費 PDF' : a.oa ? '免費網頁' : '需訂閱');
   g += rowH('摘要', a => `<span class="muted">${esc((a.zh || a.en || '—').slice(0, 260))}${(a.zh || a.en || '').length > 260 ? '…' : ''}</span>`);
-  ['研究目的', '研究方法', '主要發現'].forEach(k => { g += `<div class="cell lab">${k}<br><span style="font-weight:400">（擷取）</span></div>` + kp.map(o => `<div class="cell" lang="en"><span class="muted">${esc(o[k] || '—')}</span></div>`).join(''); });
+  const nPdf = list.filter(a => hasPdf(a.id)).length; const done = list.some(a => FULL[a.id]);
+  if (done) {
+    const cell = (a, k) => { const r = FULL[a.id]; if (!hasPdf(a.id)) return '<span class="muted small">沒有 PDF，見上方摘要擷取</span>'; if (!r) return '<span class="muted small">尚未讀取</span>'; if (r.err) return `<span class="muted small">讀取失敗：${esc(r.err)}</span>`; const v = r[k] || []; if (!v.length) return '<span class="muted small">全文中沒找到明確的句子</span>'; return (ui.fullZh && r.zh && r.zh[k] ? `<div class="cmp-zh">${esc(r.zh[k])}</div>` : '') + v.map(x => `<p class="cmp-s" lang="en">${esc(x)}</p>`).join(''); };
+    g += `<div class="cell lab cmp-sec">PDF 全文</div>` + list.map(a => `<div class="cell cmp-sec">${FULL[a.id] && !FULL[a.id].err ? `${FULL[a.id].pages} 頁・參考文獻約 ${FULL[a.id].refs} 筆` : ''}</div>`).join('');
+    g += rowH('關鍵字', a => FULL[a.id] && FULL[a.id].kw ? esc(FULL[a.id].kw) : '<span class="muted">—</span>');
+    [['aim', '研究目的'], ['method', '研究方法'], ['sample', '樣本與資料'], ['result', '主要發現'], ['limit', '研究限制'], ['future', '未來研究']].forEach(([k, n]) => { g += `<div class="cell lab">${n}<br><span style="font-weight:400">（全文擷取）</span></div>` + list.map(a => `<div class="cell">${cell(a, k)}</div>`).join(''); });
+  }
+  g += `<div class="cell lab cmp-sec">摘要擷取</div>` + list.map(() => '<div class="cell cmp-sec"></div>').join('');
+  ['研究目的', '研究方法', '主要發現'].forEach(k => { g += `<div class="cell lab">${k}<br><span style="font-weight:400">（摘要擷取）</span></div>` + kp.map(o => `<div class="cell" lang="en"><span class="muted">${esc(o[k] || '—')}</span></div>`).join(''); });
+  const fullBar = `<div class="cmp-full">${icon('read')}<div style="flex:1"><b>用 PDF 全文比較</b><small>${nPdf ? `有 ${nPdf} 篇存了 PDF。會讀完整篇論文，依章節抓出研究目的、方法、樣本、發現、限制和未來研究，比只看摘要更完整。全部在你的瀏覽器裡完成，不會上傳。` : '比較清單裡的文獻都還沒有 PDF。先到文獻頁「存到書庫」或「匯入 PDF」，就能用全文比較。'}</small></div>
+    ${nPdf ? (ui.fullBusy ? '<span class="spinner inline"></span> 讀取中…' : `<button class="btn" data-action="cmp-full">${done ? '重新讀取' : '開始讀取全文'}</button>${done ? (ui.fullTrBusy ? ' <span class="spinner inline"></span>' : ` <button class="btn soft" data-action="cmp-full-zh">${icon('translate')}${ui.fullZh ? '已翻成中文' : '翻成中文'}</button>`) : ''}`) : ''}</div>`;
   return ['比較', `<div class="page-head"><div><div class="eyebrow">並排比較</div><h2>比較 ${list.length} 篇文獻</h2></div><div class="hstack"><button class="btn soft" data-action="cmp-export">${icon('download')}匯出 CSV</button><button class="btn plain" data-action="cmp-clear">全部清除</button></div></div>
-    <div class="cmp-wrap"><div class="cmp" style="${cols}">${g}</div></div><p class="notice mt">${icon('info')}「擷取」列是從英文摘要依句型抓出的句子，非 AI 生成，請人工確認。</p>`];
+    ${fullBar}<div class="cmp-wrap"><div class="cmp" style="${cols}">${g}</div></div><p class="notice mt">${icon('info')}「全文擷取」與「摘要擷取」都是依章節標題與句型規則抓出的原文句子，不是 AI 生成，可能漏抓或抓錯；中文為機器翻譯。寫進論文前請回原文人工確認。</p>`];
+}
+
+/* ================= 比較：讀 PDF 全文抓重點（規則式） ================= */
+const FULL = {}; // id → 分析結果
+const SEC_RE = /^(?:[IVX]+\.|\d+(?:\.\d+)*\.?)?\s*(abstract|keywords?|introduction|background|literature review|theoretical (?:background|framework)|related work|hypothes[ie]s(?: development)?|research (?:design|method(?:ology)?|model)|methods?|methodology|materials and methods|data(?: and methods?| collection)?|empirical (?:analysis|results)|analysis|results?(?: and discussion)?|findings|discussion|implications|conclusions?(?: and (?:future|implications).*)?|limitations?(?: and future research)?|future research|references|bibliography)\b[\s:.]*$/i;
+const SEC_KEY = h => /abstract/i.test(h) ? 'abs' : /keyword/i.test(h) ? 'kw' : /introduction|background|literature|theoretical|related|hypothes/i.test(h) ? 'intro' : /method|design|materials|data|model/i.test(h) && !/result/i.test(h) ? 'method' : /result|finding|empirical|analysis/i.test(h) ? 'result' : /discussion|implication/i.test(h) ? 'disc' : /limitation|future/i.test(h) ? 'limit' : /conclusion/i.test(h) ? 'concl' : /reference|bibliography/i.test(h) ? 'ref' : 'other';
+const sents = t => String(t || '').replace(/\s+/g, ' ').split(/(?<=[.!?])\s+(?=[A-Z(])/).map(s => s.trim()).filter(s => s.length > 40 && s.length < 600 && /[a-z]/.test(s));
+function pickS(list, cues, n = 2, avoid) {
+  const sc = list.map((s, i) => { let v = 0; cues.forEach(([re, w]) => { if (re.test(s)) v += w; }); if (avoid && avoid.test(s)) v -= 3; return [v - i * 0.002, s]; }).filter(x => x[0] > 0.5).sort((a, b) => b[0] - a[0]);
+  return sc.slice(0, n).map(x => x[1].length > 380 ? x[1].slice(0, 377) + '…' : x[1]);
+}
+const CUES = {
+  aim: [[/\b(this (study|paper|research|article)|we) (aim|investigat|examin|explor|propos|address|develop|seek)/i, 3], [/\b(purpose|objective|aim|goal) of (this|the present) (study|paper|research)/i, 3], [/research questions?/i, 2], [/\bto (examine|investigate|explore|understand|identify)\b/i, 1]],
+  method: [[/\b(survey|questionnaire|interview|experiment|case stud|regression|structural equation|SEM|PLS|partial least|panel data|content analysis|text mining|topic model|machine learning|deep learning|neural|BERT|LLM|simulation|meta-analysis|systematic review|grounded theory|fsQCA|difference-in-differences|bibliometric|knowledge graph)/i, 2], [/\b(we (use|employ|adopt|collect|conduct|apply|build|train)|data (were|was) collected|was conducted)\b/i, 2], [/\b(method|approach|framework|model) (is|was)\b/i, 1]],
+  sample: [[/\b[Nn]\s?=\s?[\d,]+/, 3], [/\b[\d,]{2,}\s+(participants|respondents|firms|companies|patents|users|students|employees|consumers|samples|observations|articles|papers|documents|tweets|reviews|cases|hospitals|banks)\b/i, 3], [/\b(sample|dataset|data set|corpus)\b/i, 1], [/\b(from|between) (19|20)\d\d (to|and) (19|20)\d\d\b/i, 1]],
+  result: [[/\b(results?|findings?) (show|indicate|reveal|suggest|demonstrate|confirm)/i, 3], [/\bwe (find|found|show|observe)\b/i, 3], [/\b(significant(ly)?|positive(ly)?|negative(ly)?) (effect|impact|influence|relationship|associated)/i, 2], [/\boutperform|improv(es|ed) .* by \d/i, 2], [/\bsupported\b/i, 1]],
+  limit: [[/\blimitations?\b/i, 3], [/\b(limited to|is limited|caution|generaliz)/i, 2]],
+  future: [[/\bfuture (research|studies|work|study)\b/i, 3], [/\bfurther (research|studies|investigation)\b/i, 2]],
+};
+async function pdfBlobOf(id) { let b = await DB.get('pdf', String(id)); if (!b && (TEAMS || []).some(t => t.files[id])) b = await teamFetchPdf(String(id)); return b; }
+async function analyzeFull(id) {
+  const key = 'full2:' + id;
+  try { const c = await DB.get('tr', key); if (c) return (FULL[id] = c); } catch {}
+  const blob = await pdfBlobOf(id); if (!blob) throw new Error('找不到 PDF');
+  const lib = await ensurePdfJs(); const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  const pages = await extractParas(pdf); const nPages = pdf.numPages; pdf.destroy();
+  const sec = { all: [] }; let cur = 'front'; let kw = '';
+  pages.flat().forEach(p => {
+    const t = p.trim(); const h = t.length < 90 && t.match(SEC_RE);
+    if (h) { cur = SEC_KEY(h[1]); return; }
+    const k = t.match(/^key\s?words?\s*[:：—-]\s*(.+)/i); if (k && !kw) { kw = k[1].slice(0, 200); return; }
+    if (cur === 'kw' && !kw) { kw = t.slice(0, 200); cur = 'front'; return; }
+    (sec[cur] ||= []).push(t); if (cur !== 'ref') sec.all.push(t);
+  });
+  const S_ = k => sents((sec[k] || []).join(' '));
+  const body = sents(sec.all.join(' '));
+  const refs = (sec.ref || []).filter(x => /\(?(19|20)\d\d[a-z]?\)?/.test(x)).length;
+  const r = {
+    pages: nPages, refs, kw, found: Object.keys(sec).filter(k => !['all', 'front', 'other'].includes(k)),
+    aim: pickS(S_('abs').concat(S_('intro'), S_('front')), CUES.aim) ,
+    method: pickS(S_('method').length ? S_('method') : body, CUES.method),
+    sample: pickS(S_('method').concat(S_('result'), S_('abs')), CUES.sample, 2),
+    result: pickS(S_('result').concat(S_('concl'), S_('disc'), S_('abs')), CUES.result),
+    limit: pickS(S_('limit').concat(S_('concl'), S_('disc')), CUES.limit, 2, /\bthis (study|paper) (aims|proposes)/i),
+    future: pickS(S_('limit').concat(S_('concl'), S_('disc')), CUES.future, 2),
+  };
+  if (!r.aim.length) r.aim = pickS(body.slice(0, 60), CUES.aim);
+  FULL[id] = r; DB.put('tr', key, r).catch(() => {});
+  return r;
+}
+async function runFullCompare() {
+  const ids = S.compare.filter(id => hasPdf(id)); if (!ids.length) return toast('比較清單裡還沒有存 PDF 的文獻');
+  ui.fullBusy = true; render();
+  for (const id of ids) { try { await analyzeFull(id); } catch (e) { FULL[id] = { err: e.message }; } }
+  ui.fullBusy = false; ui.full = true; render(); toast(`已讀完 ${ids.length} 篇 PDF 全文`);
+}
+async function trFullCompare() {
+  ui.fullTrBusy = true; render();
+  const jobs = [];
+  S.compare.forEach(id => { const r = FULL[id]; if (!r || r.err) return; r.zh ||= {}; ['aim', 'method', 'sample', 'result', 'limit', 'future'].forEach(k => { if (r[k] && r[k].length && !r.zh[k]) jobs.push(translate(r[k].join(' ')).then(z => { r.zh[k] = z; }).catch(() => {})); }); });
+  await Promise.all(jobs); S.compare.forEach(id => FULL[id] && !FULL[id].err && DB.put('tr', 'full2:' + id, FULL[id]).catch(() => {}));
+  ui.fullTrBusy = false; ui.fullZh = true; render();
 }
 
 /* ================= 書庫 ================= */
@@ -1749,7 +1821,7 @@ function guideHtml() {
       ['我的閱讀', '設定閱讀狀態（想讀／閱讀中／已讀）、評 1–5 顆星、加標籤、寫筆記，都會自動儲存。'],
       ['全文 PDF', '有免費全文可直接下載存到書庫，或拖入自己的 PDF。'],
       ['引用格式', 'APA 7、APA 文中引用、MLA、Chicago、BibTeX、RIS 一鍵複製。作者姓名是自動解析的，投稿前請人工確認。'],
-      ['加入比較、加入專案', '「加入比較」最多 4 篇並排看年份、方法與發現；「加入專案」放進專案資料夾。'],
+      ['加入比較、加入專案', '「加入比較」最多 4 篇並排看年份、方法與發現；存了 PDF 的文獻可按「用 PDF 全文比較」，讀完整篇論文抓出研究目的、方法、樣本、發現、限制與未來研究，也能一鍵翻成中文（規則式擷取，請人工確認）；「加入專案」放進專案資料夾。'],
       ['相關文獻', '依文字相似度列出相近的文獻。'],
     ]],
     ['我的書庫與專案', [
@@ -1930,7 +2002,7 @@ async function rdRender() {
       textLayer(page, vp, el).catch(() => {});
     }), { root: body, rootMargin: '600px 0px', threshold: [0, 0.3] });
     body.querySelectorAll('.rd-page').forEach(el => RD.io.observe(el));
-    const target = body.querySelector(`.rd-page[data-p="${startPage}"]`); if (target) body.scrollTop = target.offsetTop - 16;
+    const target = body.querySelector(`.rd-page[data-p="${startPage}"]`); if (target) body.scrollTop = startPage > 1 ? target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 16 : 0;
     rdSetPage(startPage);
   } else {
     if (!RD.paras) { body.innerHTML = '<div class="spinner"></div><p class="muted small" style="text-align:center">正在擷取文字…</p>'; RD.paras = await extractParas(RD.pdf); }
@@ -1943,7 +2015,7 @@ async function rdRender() {
       if (RD.auto || RD.mode === 'zh') trPara(el);
     }), { root: body, rootMargin: '300px 0px' });
     body.querySelectorAll('.para, .ph').forEach(el => RD.tio.observe(el));
-    const target = body.querySelector(`.ph[data-p="${startPage}"]`); if (target) body.scrollTop = target.offsetTop - 16;
+    const target = body.querySelector(`.ph[data-p="${startPage}"]`); if (target) body.scrollTop = startPage > 1 ? target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 16 : 0;
   }
   hydrateIcons();
 }
@@ -2235,6 +2307,8 @@ document.addEventListener('click', ev => {
     case 'edit-meta': metaSheet(id); break;
     case 'meta-doi': metaFromDoi(id, t); break;
     case 'cmp-clear': S.compare = []; saveState(); if (parseHash().parts[0] === 'compare') render(); else { renderCmpBar(); document.querySelectorAll('.act[data-action="compare"].on').forEach(b => { b.classList.remove('on'); b.innerHTML = icon('compare') + '加入比較'; }); } break;
+    case 'cmp-full': if (S.compare.some(i => FULL[i])) S.compare.forEach(i => { delete FULL[i]; DB.del('tr', 'full2:' + i).catch(() => {}); }); ui.fullZh = false; runFullCompare(); break;
+    case 'cmp-full-zh': if (!ui.fullZh) trFullCompare(); break;
     case 'cmp-export': exportList(S.compare.map(i => BYID.get(i)).filter(Boolean), 'csv'); break;
     case 'note': ui.focusNote = true; go('#/article/' + id); break;
     case 'palette': openPalette(); break;
