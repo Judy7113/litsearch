@@ -606,9 +606,8 @@ async function initStats(fa, base) {
   try {
     STATS.mod = await import(base + 'firebase-analytics.js');
     if (!(await STATS.mod.isSupported())) return;
-    STATS.an = STATS.mod.initializeAnalytics(fa, { config: { send_page_view: false } });
-    STATS.mod.setUserProperties(STATS.an, { ui_lang: LANG });
-    statsPage();
+    STATS.an = STATS.mod.getAnalytics(fa);
+    STATS.mod.setUserProperties(STATS.an, { ui_lang: LANG });   // 進站那一次由 Analytics 自動記錄，之後換頁才自己記
   } catch (e) { console.warn('stats', e); }
 }
 function statsPage() {
