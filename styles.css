@@ -937,3 +937,7 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .tb-src p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.55; }
 .tb-src p.zh { color: var(--text-2); }
 .seg label { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; font-size: 13.5px; }
+
+/* ===== 新用戶選研究方向 ===== */
+.onb-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 6px; }
+.onb-head h3 { margin-top: 2px; }

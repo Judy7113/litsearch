@@ -552,7 +552,7 @@ async function initAuth() {
       AUTH.user = u; AUTH.ready = true;
       if (u) { try { await pullCloud(); } catch (e) { console.error(e); toast('雲端同步失敗：' + authMsg(e)); } teamAfterLogin(); }
       else { AUTH.profile = null; loadState(GUEST); teamListen(); }
-      rebuildIndex(); applyTheme(); render();
+      rebuildIndex(); applyTheme(); render(); setTimeout(maybeOnboard, 300);
     });
   } catch (e) { console.error(e); AUTH.enabled = false; AUTH.ready = true; AUTH.err = '無法載入登入元件（' + e.message + '）'; render(); }
 }
@@ -1789,6 +1789,15 @@ function interestHtml() {
     <form class="hstack mt" data-form="int-add"><input class="field" name="kw" maxlength="40" placeholder="例如：專利知識圖譜、ESG 揭露、robo-advisor" style="flex:1"><button class="btn soft" type="submit">${icon('plus')}加入</button></form></div>`;
 }
 function refreshInterest() { document.querySelectorAll('.int-box').forEach(b => { b.innerHTML = interestHtml(); }); hydrateIcons(); ui.live = null; }
+// 新用戶或剛登入、還沒選研究方向：先跳出來請他選
+function maybeOnboard() {
+  const p = prefOf(); if (p.cats.length || p.kw.length) return;
+  const key = 'ls-onb-' + KEY; if (sessionStorage.getItem(key)) return;
+  const r = parseHash().parts[0]; if (r === 'join' || r === 'help' || !$('#sheetWrap').hidden || !$('#reader').hidden) return;
+  sessionStorage.setItem(key, '1'); ui.onb = true;
+  openSheet(`<div class="onb-head">${avatar(me().avatar, 52)}<div><h3>歡迎${me().guest ? '' : '，' + esc(me().name)}！先選你的研究方向</h3><p class="lead">選幾個你有興趣的方向，「為你推薦」和每日新論文會照這些方向挑給你。之後隨時可以在「設定」修改。</p></div></div>
+  <div class="int-box">${interestHtml()}</div><div class="sheet-actions"><button class="btn plain" data-action="onb-skip">稍後再說</button><span class="spacer"></span><button class="btn" data-action="onb-done">開始使用</button></div>`);
+}
 function interestSheet() {
   openSheet(`<h3>你的研究興趣</h3><p class="lead">選幾個方向，「為你推薦」會優先挑相關的論文，並每天上網找這些方向的新論文。之後可在「我的帳號」修改。</p>
   <div class="int-box">${interestHtml()}</div><div class="sheet-actions"><button class="btn" data-action="int-done">完成</button></div>`);
@@ -1881,7 +1890,7 @@ function guideHtml() {
     ['開始使用', [
       ['登入與帳號', '左下角按頭像 →「登入／註冊」，可用 Google 或 Email。登入後收藏、筆記、重點、專案和偏好會同步到帳號，換電腦也看得到。不登入也能用，資料只存在這台電腦。'],
       ['個人資料與頭像', '「設定」裡改名稱、選頭像（含小老虎等貼圖）。'],
-      ['研究興趣', '「設定 → 研究興趣」選網站分類、研究方向，或自己輸入關鍵字（中文會自動翻成英文）。會影響「為你推薦」與每天找的新論文。'],
+      ['研究興趣', '第一次使用或剛登入、還沒選研究方向時，會自動跳出來請你先選（可按「稍後再說」）。之後在「設定 → 研究興趣」選網站分類、研究方向，或自己輸入關鍵字（中文會自動翻成英文）。會影響「為你推薦」與每天找的新論文。'],
     ]],
     ['找文獻', [
       ['今日', '首頁：為你推薦、本週推薦（依你的興趣排序）、繼續閱讀、本週熱門、免費全文與最新收錄。'],
@@ -2432,6 +2441,8 @@ document.addEventListener('click', ev => {
     case 'menu-logout': closeMenu(); AUTH.fb.A.signOut(AUTH.fb.auth).then(() => { toast('已登出'); go('#/today'); }); break;
     case 'menu-install': closeMenu(); if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; updateInstallUi(); }); } else go('#/account'); break;
     case 'int-open': interestSheet(); break;
+    case 'onb-skip': ui.onb = false; closeSheet(); toast('之後可以在「設定」→ 研究興趣選擇'); break;
+    case 'onb-done': { const p = prefOf(); if (!p.cats.length && !p.kw.length) { toast('至少選一個方向，或按「稍後再說」'); break; } ui.onb = false; p.done = true; p.updated = Date.now(); saveState(); closeSheet(); ui.live = null; go('#/foryou'); toast('已依你的研究方向整理推薦'); break; }
     case 'int-done': prefOf().done = true; S.pref.updated = Date.now(); saveState(); closeSheet(); ui.live = null; render(); break;
     case 'int-cat': { const p = prefOf(); p.cats = p.cats.includes(v) ? p.cats.filter(x => x !== v) : p.cats.concat(v); p.done = true; p.updated = Date.now(); saveState(); refreshInterest(); break; }
     case 'int-kw': { const p = prefOf(); if (p.kw.some(x => x.zh === v)) p.kw = p.kw.filter(x => x.zh !== v); else p.kw.push({ zh: v, en: (INTERESTS.find(i => i[0] === v) || [])[1] || v }); p.done = true; p.updated = Date.now(); saveState(); refreshInterest(); break; }
@@ -2637,6 +2648,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => !S.t
 
 /* ================= 啟動 ================= */
 loadState(); rebuildIndex(); applyRdp(); render(); applyTheme(); checkProxy(); initAuth();
+setTimeout(() => { if (!AUTH.enabled || AUTH.err) maybeOnboard(); }, 1200);
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(e => console.warn('離線功能未啟用', e));
 window.addEventListener('offline', () => toast('目前離線：書庫、筆記與已存的 PDF 仍可使用'));
 })();
