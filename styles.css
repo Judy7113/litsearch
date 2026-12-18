@@ -876,7 +876,7 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .rd-eta .ring svg { width: 28px; height: 28px; transform: rotate(-90deg); display: block; }
 .rd-eta circle { fill: none; stroke-width: 4; stroke: var(--surface-3); }
 .rd-eta circle.v { stroke: var(--accent); stroke-dasharray: 94.25; stroke-dashoffset: 94.25; stroke-linecap: round; transition: stroke-dashoffset .15s; }
-.rd-eta b { font-weight: 700; margin-right: 4px; }
+.rd-eta b { font-weight: 700; }
 .rd-eta small { color: var(--text-2); }
 .rd-hlp:not([hidden]) ~ .rd-eta, .rd-wrap:has(.rd-hlp:not([hidden])) .rd-eta { right: 340px; }
 

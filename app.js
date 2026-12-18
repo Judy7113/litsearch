@@ -1969,7 +1969,7 @@ function guideHtml() {
     ]],
     ['閱讀器', [
       ['三種看法', '「原文頁面」看 PDF 原樣（可放大縮小）、「中英對照」英文下面接中文、「只看中文」。點段落就翻譯，或開「自動翻譯」。'],
-      ['閱讀進度', '閱讀器上方有細進度條，右下角顯示讀到百分之幾、大約還要幾分鐘讀完（依全文字數估算）。'],
+      ['閱讀進度', '閱讀器上方有細進度條，右下角顯示這篇讀到百分之幾。'],
       ['文字模式也看得到圖表', '「中英對照」「只看中文」遇到 Figure／Table 時，會在原本位置放上從原文頁面截下來的圖或表，按「看整頁原文」可跳回該頁。截圖是依圖說位置自動判斷，少數排版可能截不完整，請以原文頁面為準。'],
       ['螢光筆與底線', '選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記，會同時翻譯；點已標記的文字可移除或複製。'],
       ['引用句子（照搬原句）', '在任何看法（原文頁面、中英對照、只看中文）框選想引用的句子 → 按「引用」，會直接給你 APA 格式，例如 “原句” (Vaswani et al., 2017, p. 5998)，按「複製」貼到文章就好；也有敘述式和中文改寫（意譯）。按「存進專案」，這篇會自動加進專案的參考文獻列表，句子收在專案的「引用的句子」。頁碼是推算的，中文是機器翻譯，請人工確認。'],
@@ -2096,7 +2096,7 @@ async function openReader(id) {
     if (token !== RD.token) { pdf.destroy(); return; }
     RD.pdf = pdf; RD.n = pdf.numPages; RD.words = 0;
     $('#rdBody').addEventListener('scroll', rdProg, { passive: true });
-    await rdRender(); countWords(pdf, token);
+    await rdRender();
   } catch (e) { $('#rdBody').innerHTML = `<div class="empty">${icon('info')}<h4>無法開啟 PDF</h4><p>${esc(e.message)}</p></div>`; hydrateIcons(); }
 }
 // 閱讀進度：捲到哪裡、大約還要多久
@@ -2109,9 +2109,7 @@ function rdProg() {
   const bar = $('#rdProgBar'); if (bar) bar.style.width = (pct * 100).toFixed(1) + '%';
   const ring = $('#rdRing'); if (ring) ring.style.strokeDashoffset = (94.25 * (1 - pct)).toFixed(1);
   const eta = $('#rdEta'), t = $('#rdEtaT'); if (!eta) return; eta.hidden = false;
-  const words = RD.words || (RD.n || 1) * 550; const wpm = RD.mode === 'bi' ? 130 : RD.mode === 'zh' ? 220 : 170;
-  const left = Math.ceil(words * (1 - pct) / wpm);
-  t.innerHTML = pct > 0.98 ? '<b>已讀完</b>' : `<b>${Math.round(pct * 100)}%</b><small>約剩 ${left < 1 ? '不到 1' : left} 分鐘</small>`;
+  t.innerHTML = pct > 0.98 ? '<b>已讀完</b>' : `<b>${Math.round(pct * 100)}%</b>`;
   const e = S.lib[RD.id]; if (e && pct > (e.prog || 0) + 0.02) { e.prog = +pct.toFixed(2); clearTimeout(RD.pt); RD.pt = setTimeout(saveState, 1500); }
 }
 function rdSetPage(p) {
