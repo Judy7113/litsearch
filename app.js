@@ -1834,6 +1834,7 @@ function guideHtml() {
     ]],
     ['閱讀器', [
       ['三種看法', '「原文頁面」看 PDF 原樣（可放大縮小）、「中英對照」英文下面接中文、「只看中文」。點段落就翻譯，或開「自動翻譯」。'],
+      ['文字模式也看得到圖表', '「中英對照」「只看中文」遇到 Figure／Table 時，會在原本位置放上從原文頁面截下來的圖或表，按「看整頁原文」可跳回該頁。截圖是依圖說位置自動判斷，少數排版可能截不完整，請以原文頁面為準。'],
       ['螢光筆與底線', '選取英文句子，可用黃、綠、粉紅螢光筆或紅色底線標記，會同時翻譯；點已標記的文字可移除或複製。'],
       ['引用句子（照搬原句）', '在任何看法（原文頁面、中英對照、只看中文）框選想引用的句子 → 按「引用」，會直接給你 APA 格式，例如 “原句” (Vaswani et al., 2017, p. 5998)，按「複製」貼到文章就好；也有敘述式和中文改寫（意譯）。按「存進專案」，這篇會自動加進專案的參考文獻列表，句子收在專案的「引用的句子」。頁碼是推算的，中文是機器翻譯，請人工確認。'],
       ['備註與筆記', '標記後按「加備註」在右邊寫筆記，有備註的重點會出現 ✎。右側「筆記與重點」上方可寫整篇的筆記，自動儲存，匯出時會一起帶出。'],
@@ -1935,7 +1936,7 @@ async function openReader(id) {
   if (RD.id === id && !r.hidden) return;
   if (!view.innerHTML) { current = '#/article/' + id; const [, html] = pageArticle(id); view.innerHTML = html; hydrateIcons(); renderNav(); }
   const token = ++RD.token;
-  Object.assign(RD, { id, mode: RD.mode || 'page', paras: null, cur: (entry(id) || {}).readPage || 1 });
+  Object.assign(RD, { id, mode: RD.mode || 'page', paras: null, figCache: {}, cur: (entry(id) || {}).readPage || 1 });
   r.hidden = false; document.body.style.overflow = 'hidden';
   r.innerHTML = `<div class="rd-bar"><button class="icon-btn" data-action="rd-close" aria-label="關閉閱讀器">${icon('back')}</button>
     <div class="rd-title">${esc(mainTitle(a))}<small>${esc(a.j)} · ${a.y || ''}</small></div>
@@ -2007,18 +2008,90 @@ async function rdRender() {
   } else {
     if (!RD.paras) { body.innerHTML = '<div class="spinner"></div><p class="muted small" style="text-align:center">正在擷取文字…</p>'; RD.paras = await extractParas(RD.pdf); }
     let k = 0;
-    const html = RD.paras.map((ps, i) => `<div class="ph" data-p="${i + 1}">第 ${i + 1} 頁</div>` + ps.map(t => `<div class="para" data-k="${k++}" data-p="${i + 1}"><div class="en" lang="en">${markPara(t, i + 1, RD.id)}</div><div class="zh" hidden></div></div>`).join('')).join('');
+    RD.figCache ||= {}; RD.capSeen = new Set();
+    const html = RD.paras.map((ps, i) => `<div class="ph" data-p="${i + 1}">第 ${i + 1} 頁</div>` + ps.map(t => (CAP_RE.test(t) && !(RD.capSeen ||= new Set()).has(i + ':' + t.match(CAP_RE)[2]) && RD.capSeen.add(i + ':' + t.match(CAP_RE)[2]) ? `<div class="rd-fig" data-p="${i + 1}" data-cap="${esc(t.match(CAP_RE)[0].replace(/[:.：]\s*$/, '').trim())}"><div class="rd-fig-cap muted">載入圖表中…</div></div>` : '') + `<div class="para" data-k="${k++}" data-p="${i + 1}"><div class="en" lang="en">${markPara(t, i + 1, RD.id)}</div><div class="zh" hidden></div></div>`).join('')).join('');
     body.innerHTML = `<div class="rd-text ${RD.mode === 'zh' ? 'zh-only' : ''}">${html || '<div class="empty"><h4>這份 PDF 沒有可擷取的文字</h4><p>可能是掃描檔。請用「原文頁面」閱讀。</p></div>'}</div><p class="notice" style="max-width:760px;margin:12px auto 0">${icon('info')}<span>文字由 PDF 自動擷取，段落與表格可能斷行不準；翻譯為機器翻譯，引用前請對照原文。點任一段即可翻譯，或選取文字看翻譯。</span></p>`;
     RD.tio = new IntersectionObserver(ents => ents.forEach(en => {
       if (!en.isIntersecting) return; const el = en.target;
       if (el.classList.contains('ph')) { rdSetPage(+el.dataset.p); return; }
+      if (el.classList.contains('rd-fig')) { drawFigs(el); return; }
       if (RD.auto || RD.mode === 'zh') trPara(el);
     }), { root: body, rootMargin: '300px 0px' });
-    body.querySelectorAll('.para, .ph').forEach(el => RD.tio.observe(el));
+    body.querySelectorAll('.para, .ph, .rd-fig').forEach(el => RD.tio.observe(el));
     const target = body.querySelector(`.ph[data-p="${startPage}"]`); if (target) body.scrollTop = startPage > 1 ? target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 16 : 0;
   }
   hydrateIcons();
 }
+/* ================= 文字模式也顯示圖表：依圖說找出圖形範圍並截圖 ================= */
+const CAP_RE = /^\s*(figure|fig\.|table|圖|表)\s*(\d+[A-Za-z]?)\s*([:.：|]|$)/i;
+const mulM = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+function boxOf(m, x0, y0, x1, y1) { const pts = [[x0, y0], [x1, y0], [x0, y1], [x1, y1]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]); const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+// 回傳 PDF 座標（左下原點）的圖形方塊與圖說
+async function pageFigures(page) {
+  const lib = window.pdfjsLib; const O = lib.OPS; const view = page.view; const W = view[2] - view[0], H = view[3] - view[1];
+  const ol = await page.getOperatorList(); const boxes = []; const stack = []; let m = [1, 0, 0, 1, 0, 0];
+  for (let i = 0; i < ol.fnArray.length; i++) {
+    const fn = ol.fnArray[i], a = ol.argsArray[i];
+    if (fn === O.save) stack.push(m.slice());
+    else if (fn === O.restore) m = stack.pop() || [1, 0, 0, 1, 0, 0];
+    else if (fn === O.transform) m = mulM(m, a);
+    else if (fn === O.paintFormXObjectBegin) { stack.push(m.slice()); if (a && a[0]) m = mulM(m, a[0]); }
+    else if (fn === O.paintFormXObjectEnd) m = stack.pop() || m;
+    else if (fn === O.paintImageXObject || fn === O.paintInlineImageXObject || fn === O.paintImageMaskXObject || fn === O.paintImageXObjectRepeat) boxes.push(boxOf(m, 0, 0, 1, 1));
+    else if (fn === O.constructPath && a && a[2] && ol.fnArray[i + 1] !== O.clip && ol.fnArray[i + 1] !== O.eoClip && isFinite(a[2][0])) { const b = boxOf(m, a[2][0], a[2][1], a[2][2], a[2][3]); const w = b[2] - b[0], h = b[3] - b[1]; if (w * h > 4 || w > 30 || h > 30) boxes.push(b); }
+  }
+  const g = boxes.map(b => [Math.max(0, b[0]), Math.max(0, b[1]), Math.min(W, b[2]), Math.min(H, b[3])]).filter(b => b[2] > b[0] && b[3] > b[1] && (b[2] - b[0]) * (b[3] - b[1]) < W * H * 0.45);
+  // 依上下距離合併成一塊塊圖形
+  g.sort((p, q) => q[3] - p[3]); const cl = [];
+  g.forEach(b => { const c = cl.find(c => b[3] >= c[1] - 14 && b[1] <= c[3] + 14 && b[2] >= c[0] - 20 && b[0] <= c[2] + 20); if (c) { c[0] = Math.min(c[0], b[0]); c[1] = Math.min(c[1], b[1]); c[2] = Math.max(c[2], b[2]); c[3] = Math.max(c[3], b[3]); } else cl.push(b.slice()); });
+  for (let k = 0; k < 3; k++) for (let i = 0; i < cl.length; i++) for (let j = cl.length - 1; j > i; j--) { const c = cl[i], d = cl[j]; if (d[3] >= c[1] - 14 && d[1] <= c[3] + 14 && d[2] >= c[0] - 20 && d[0] <= c[2] + 20) { c[0] = Math.min(c[0], d[0]); c[1] = Math.min(c[1], d[1]); c[2] = Math.max(c[2], d[2]); c[3] = Math.max(c[3], d[3]); cl.splice(j, 1); } }
+  const big = cl.filter(c => (c[2] - c[0]) > 60 && (c[3] - c[1]) > 25);
+  const tc = await page.getTextContent(); const caps = [];
+  // 同一行的文字合起來再找「Figure 1:」這種圖說
+  const rows = []; tc.items.forEach(it => { if (!it.str || !it.str.trim()) return; const y = it.transform[5], h = Math.abs(it.transform[3]) || 8; let r = rows.find(r => Math.abs(r.y - y) < h * 0.4 && it.transform[4] >= r.x1 - 2 && it.transform[4] - r.x1 < h * 3); if (!r) { r = { y, h, x0: it.transform[4], x1: it.transform[4], t: '' }; rows.push(r); } r.t += (r.t && !/\s$/.test(r.t) && !/^\s/.test(it.str) && it.transform[4] - r.x1 > h * 0.15 ? ' ' : '') + it.str; r.x1 = it.transform[4] + (it.width || 0); });
+  rows.forEach(r => { const m = r.t.match(CAP_RE); if (m) caps.push({ label: m[0].replace(/[:.：|]\s*$/, '').trim(), x0: r.x0, x1: r.x1, y0: r.y - 2, y1: r.y + r.h, table: /^(table|表)/i.test(r.t.trim()) }); });
+  const wd = rows.map(r => r.x1 - r.x0).sort((a, b) => a - b); const med = wd[Math.floor(wd.length * 0.7)] || 200;
+  const body = rows.filter(r => r.x1 - r.x0 > med * 0.8 && r.t.length > 45 && !CAP_RE.test(r.t));
+  const used = new Set(); const out = [];
+  caps.forEach(cp => {
+    if (cp.table) { // 表格：從標題往下，直到碰到正文段落或頁尾
+      const col = r => r.x1 > cp.x0 - 30 && r.x0 < cp.x1 + 320;
+      const below = body.filter(r => r.y + r.h < cp.y0 - 4 && col(r) && Math.abs(r.x0 - cp.x0) < 25 && !/\b(ARTICLE IN PRESS|ACCEPTED MANUSCRIPT)\b/.test(r.t)); const lim = below.length ? Math.max(...below.map(r => r.y + r.h)) + 2 : 30;
+      const inb = rows.filter(r => r.y > lim && r.y < cp.y0 && col(r)); const gb = g.filter(b => b[1] >= lim - 2 && b[3] <= cp.y1 + 2);
+      if (!inb.length && !gb.length) return;
+      const xs0 = inb.map(r => r.x0).concat(gb.map(b => b[0]), [cp.x0]), xs1 = inb.map(r => r.x1).concat(gb.map(b => b[2]), [cp.x1]);
+      out.push({ label: cp.label, table: true, box: [Math.max(0, Math.min(...xs0) - 6), Math.max(0, lim), Math.min(W, Math.max(...xs1) + 6), Math.min(H, cp.y1 + 6)] }); return;
+    }
+    let best = null, bd = 1e9;
+    big.forEach((c, i) => { if (used.has(i)) return; if (c[2] < cp.x0 - 40 || c[0] > cp.x1 + 300) return; const above = c[1] - cp.y1, below = cp.y0 - c[3]; const d = Math.min(Math.abs(above), Math.abs(below)); const dist = (above >= -6 || below >= -6) ? Math.max(0, Math.min(above >= -6 ? above : 1e9, below >= -6 ? below : 1e9)) : d; if (dist < 90 && dist < bd) { bd = dist; best = i; } });
+    if (best == null) return; used.add(best); const c = big[best].slice();
+    // 圖形在圖說上方：往上碰到正文就停；在下方（多半是表格）：往下碰到正文就停
+    const ov = r => r.x1 > c[0] && r.x0 < c[2];
+    if (c[1] >= cp.y0 - 6) { const lim = body.filter(r => r.y > cp.y1 && ov(r)).map(r => r.y).sort((a, b) => a - b)[0]; if (lim != null && lim < c[3]) c[3] = lim - 3; c[1] = Math.max(c[1], cp.y0 - 2); c[1] = Math.min(c[1], cp.y0); }
+    else { const lim = body.filter(r => r.y + r.h < cp.y0 && ov(r)).map(r => r.y + r.h).sort((a, b) => b - a)[0]; if (lim != null && lim > c[1]) c[1] = lim + 3; c[3] = Math.max(c[3], cp.y1); }
+    if (c[3] - c[1] < 20) return;
+    out.push({ label: cp.label, table: cp.table, box: [Math.max(0, Math.min(c[0], cp.x0) - 6), Math.max(0, Math.min(c[1], cp.y0) - 6), Math.min(W, Math.max(c[2], cp.x1) + 6), Math.min(H, Math.max(c[3], cp.y1) + 6)] });
+  });
+  return { figs: out, W, H };
+}
+async function drawFigs(el) {
+  if (el.dataset.done) return; el.dataset.done = '1';
+  const p = +el.dataset.p; const pdf = RD.pdf; if (!pdf) return;
+  try {
+    const page = await pdf.getPage(p); const { figs } = await (RD.figCache[p] ||= pageFigures(page));
+    const want = el.dataset.cap; const nz = t => t.replace(/[\s.]+/g, '').toLowerCase(); const f = figs.find(x => nz(x.label) === nz(want)) || null;
+    if (!f) { el.remove(); return; }
+    const scale = 2.2; const vp = page.getViewport({ scale });
+    const [x0, y0, x1, y1] = f.box; const [vx0, vy0] = vp.convertToViewportPoint(x0, y1), [vx1, vy1] = vp.convertToViewportPoint(x1, y0);
+    const cw = Math.max(1, Math.round(vx1 - vx0)), ch = Math.max(1, Math.round(vy1 - vy0));
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    await page.render({ canvasContext: cv.getContext('2d'), viewport: vp, transform: [1, 0, 0, 1, -vx0, -vy0] }).promise;
+    el.innerHTML = `<div class="rd-fig-cap">${icon(f.table ? 'grid' : 'chart')}${esc(f.label)}・原文截圖</div>`; el.appendChild(cv);
+    cv.style.maxWidth = Math.min(cw / scale * 1.25, 9999) + 'px';
+    const b = document.createElement('button'); b.className = 'btn plain rd-fig-go'; b.dataset.action = 'rd-fig-page'; b.dataset.v = p; b.textContent = '看整頁原文 ›'; el.appendChild(b); hydrateIcons();
+  } catch (e) { console.warn(e); el.remove(); }
+}
+
 async function extractParas(pdf) {
   const pages = [];
   for (let p = 1; p <= pdf.numPages; p++) {
@@ -2271,6 +2344,7 @@ document.addEventListener('click', ev => {
     case 'int-del': { const p = prefOf(); p.kw = p.kw.filter(x => x.zh !== v); p.updated = Date.now(); saveState(); refreshInterest(); break; }
     case 'live-add': { const a = ui.live && ui.live.items[+v]; if (a) { const n = addCustom({ ...a, tz: a.tz }); if (n) render(); } break; }
     case 'rd-look': closeMenu(); rdLookSheet(); break;
+    case 'rd-fig-page': RD.mode = 'page'; RD.cur = +v; rdRender(); break;
     case 'legal': legalSheet(v); break;
     case 'pv-tr': S.tr = S.tr === 'builtin' ? 'google' : 'builtin'; builtin = null; saveState(); render(); toast(S.tr === 'google' ? '改用 Google 翻譯' : '改用瀏覽器內建翻譯（不外傳）'); break;
     case 'pv-live': { const p = prefOf(); p.live = p.live === false; p.updated = Date.now(); saveState(); ui.live = null; render(); toast(p.live ? '已開啟：依興趣上網找新論文' : '已關閉：不再把興趣關鍵字送到 OpenAlex'); break; }

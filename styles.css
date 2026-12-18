@@ -847,3 +847,18 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .cmp .cmp-sec { background: var(--surface-2); font-weight: 600; font-size: 12.5px; color: var(--text-2); }
 .cmp-s { margin: 0 0 8px; font-size: 13px; line-height: 1.55; color: var(--text); }
 .cmp-zh { font-size: 13px; line-height: 1.6; margin-bottom: 8px; padding: 6px 8px; border-radius: 8px; background: var(--surface-2); }
+
+/* ===== 文字模式的圖表截圖 ===== */
+.rd-fig { margin: 18px 0 22px; text-align: center; }
+.rd-fig canvas { display: block; width: 100%; height: auto; margin: 0 auto; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px color-mix(in srgb, var(--rd-fg, #000) 10%, transparent); }
+:root[data-rdt="dark"] .rd-fig canvas { filter: invert(.9) hue-rotate(180deg); }
+.rd-fig-cap { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: color-mix(in srgb, var(--rd-fg, var(--text)) 55%, transparent); margin-bottom: 8px; }
+.rd-fig-cap .i { width: 15px; height: 15px; }
+.rd-fig-go { font-size: 12.5px; margin-top: 4px; }
+@media (max-width: 760px) {
+  .rd-bar { flex: none; flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
+  .rd-title { flex: 1; min-width: 0; }
+  .rd-tools { flex: 0 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .rd-tools::-webkit-scrollbar { display: none; }
+  .rd-tools > * { flex: none; }
+}
