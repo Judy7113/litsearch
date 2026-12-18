@@ -947,3 +947,11 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .pj-join > .i { width: 22px; height: 22px; color: var(--accent); flex: none; }
 .pj-join-t { min-width: 180px; } .pj-join-t b { display: block; } .pj-join-t small { color: var(--text-2); font-size: 12.5px; }
 .pj-join .field { flex: 1; min-width: 220px; }
+
+/* ===== 搜尋：本站／學術資料庫 ===== */
+.scope-seg { margin: -4px 0 14px; }
+.scope-seg button { display: inline-flex; align-items: center; gap: 6px; }
+.scope-seg .i { width: 16px; height: 16px; }
+.world-hint { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 18px; padding: 14px 16px; border-radius: 14px; background: var(--accent-soft); }
+.world-hint > .i { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.world-hint div { flex: 1; min-width: 200px; } .world-hint b { display: block; } .world-hint small { color: var(--text-2); font-size: 13px; line-height: 1.6; }

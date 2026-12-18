@@ -689,8 +689,8 @@ const NAV = [
   { h: '#/foryou', n: '為你推薦', i: 'star' },
   { h: '#/charts', n: '排行榜', i: 'chart' },
   { h: '#/categories', n: '分類', i: 'grid' },
-  { h: '#/search', n: '搜尋', i: 'search' },
-  { h: '#/explore', n: '外部探索', i: 'globe' },
+  { h: '#/search', n: '搜尋文獻', i: 'search' },
+  { h: '#/explore', n: '新增文獻', i: 'plus' },
   { h: '#/insights', n: '研究洞察', i: 'insight' },
 ];
 const TABS = ['#/today', '#/charts', '#/categories', '#/search', '#/library'];
@@ -750,7 +750,7 @@ function renderNav() {
   $('#sideNav').innerHTML = s;
   const m = me(); const ac = $('#acctChip');
   if (ac) { ac.innerHTML = `${avatar(m.avatar, 26)}<span class="ac-name"><b>${esc(m.guest && !S.profile.name ? '訪客' : m.name)}</b><small> · ${m.guest ? '未登入' : '已同步'}</small></span><svg class="ac-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>`; ac.classList.toggle('on', r0 === 'account'); ac.setAttribute('aria-expanded', !!$('.menu-pop')); }
-  $('#tabbar').innerHTML = TABS.map(t => { const n = NAV.find(x => x.h === t); return `<a class="tab ${active === t ? 'on' : ''}" href="${t}">${icon(n.i)}<span>${({ '排行榜': '排行', '我的書庫': '書庫' })[n.n] || n.n}</span></a>`; }).join('');
+  $('#tabbar').innerHTML = TABS.map(t => { const n = NAV.find(x => x.h === t); return `<a class="tab ${active === t ? 'on' : ''}" href="${t}">${icon(n.i)}<span>${({ '排行榜': '排行', '我的書庫': '書庫', '搜尋文獻': '搜尋' })[n.n] || n.n}</span></a>`; }).join('');
 }
 function renderCmpBar() {
   const b = $('#cmpBar'); const ids = S.compare.filter(id => BYID.get(id));
@@ -845,10 +845,11 @@ function filtered() {
 }
 function resultsHtml() {
   const { terms, res } = filtered();
-  if (!res.length) return `<div class="empty">${icon('search')}<h4>找不到符合的文獻</h4><p>試試較短的關鍵字、清除篩選，或到<a href="#/explore">外部探索</a>搜尋 OpenAlex。</p></div>`;
+  if (!res.length) return `<div class="empty">${icon('search')}<h4>找不到符合的文獻</h4><p>試試較短的關鍵字或清除篩選。</p>${ui.q ? `<p class="mt"><button class="btn" data-action="scope" data-v="world">${icon('globe')}到學術資料庫找「${esc(ui.q)}」</button></p>` : ''}</div>`;
   return `<div class="hstack"><p class="result-info">共 ${res.length} 篇${terms.length ? `，符合「${esc(ui.q)}」` : ''}</p><span class="spacer"></span><button class="btn plain" data-action="export-results">${icon('download')}匯出結果</button></div>
     <div class="list">${res.slice(0, ui.limit).map(a => item(a, { terms })).join('')}</div>
-    ${res.length > ui.limit ? `<div class="load-more"><button class="btn soft" data-action="more" data-k="more">顯示更多（還有 ${res.length - ui.limit} 篇）</button></div>` : ''}`;
+    ${res.length > ui.limit ? `<div class="load-more"><button class="btn soft" data-action="more" data-k="more">顯示更多（還有 ${res.length - ui.limit} 篇）</button></div>` : ''}
+    ${ui.q ? `<div class="world-hint">${icon('globe')}<div><b>沒有你要的？</b><small>上面只有網站收錄的 ${ALL.length} 篇。到學術資料庫（OpenAlex，收錄超過兩億篇論文）找「${esc(ui.q)}」，找到可以一鍵加入書庫。</small></div><button class="btn" data-action="scope" data-v="world">搜尋學術資料庫</button></div>` : ''}`;
 }
 function pageSearch() {
   const f = ui.f;
@@ -856,7 +857,15 @@ function pageSearch() {
   const jc = {}; ALL.forEach(a => jc[a.j] = (jc[a.j] || 0) + 1); const js = Object.keys(jc).sort((a, b) => jc[b] - jc[a]);
   const sugg = ['Generative AI', 'Knowledge Graph', 'Patent', 'Creativity', 'Agent', 'LLM', 'Trust', '知識', 'NFT', 'TRL', 'ChatGPT', 'decision'];
   const tg = (v, n) => `<button class="pill ${f[v] ? 'on' : ''}" data-action="toggle-f" data-v="${v}" data-k="f-${v}" aria-pressed="${f[v]}">${n}</button>`;
-  let h = `<div class="page-head"><div><div class="eyebrow">${ALL.length} 篇文獻</div><h2>搜尋</h2></div></div>
+  const scope = `<div class="seg scope-seg"><button class="${ui.scope !== 'world' ? 'on' : ''}" data-action="scope" data-v="site">${icon('book')}本站收錄 ${ALL.length} 篇</button><button class="${ui.scope === 'world' ? 'on' : ''}" data-action="scope" data-v="world">${icon('globe')}學術資料庫</button></div>`;
+  if (ui.scope === 'world') {
+    return ['搜尋文獻', `<div class="page-head"><div><div class="eyebrow">OpenAlex・超過兩億篇論文</div><h2>搜尋文獻</h2></div></div>${scope}
+    <form class="search-bar" data-form="world">${icon('globe')}<input id="q" type="search" data-input="q" data-k="q" value="${esc(ui.q)}" placeholder="輸入中文或英文關鍵字，按 Enter 搜尋，例如：專利知識圖譜" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
+    <div class="filters"><label class="pill">年份：<select data-input="ext.from" data-k="extfrom">${['2024', '2022', '2020', '2015', 'all'].map(y => `<option value="${y}" ${ext.from === y ? 'selected' : ''}>${y === 'all' ? '不限' : y + ' 以後'}</option>`).join('')}</select></label>
+    <label class="pill">排序：<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label></div>
+    <div id="extResults">${extResultsHtml()}</div><p class="notice mt">${icon('info')}<span>會把關鍵字送到 OpenAlex 查詢；輸入中文時會先用 Google 翻譯（忙碌時改用 MyMemory）翻成英文，翻譯結果請人工確認。按「取得」會加入你的書庫。</span></p>`];
+  }
+  let h = `<div class="page-head"><div><div class="eyebrow">${ALL.length} 篇文獻</div><h2>搜尋文獻</h2></div></div>${scope}
   <div class="search-bar">${icon('search')}<input id="q" type="search" data-input="q" data-k="q" value="${esc(ui.q)}" placeholder="標題、作者、期刊、DOI、主題…" autocomplete="off" enterkeyhint="search"><button class="clear" id="clearQ" data-action="clear-q" aria-label="清除" ${ui.q ? '' : 'hidden'}>${icon('x')}</button></div>
   <div class="filters">
     <label class="pill ${f.cat !== 'all' ? 'on' : ''}"><select data-input="f.cat" data-k="fcat" aria-label="分類"><option value="all">所有分類</option>${Object.entries(CATS).map(([k, c]) => `<option value="${k}" ${f.cat === k ? 'selected' : ''}>${c.name}</option>`).join('')}</select></label>
@@ -871,7 +880,7 @@ function pageSearch() {
   if (S.history.length) h += `<section class="section">${secHead('最近搜尋', '')}<div class="suggest">${S.history.map(t => `<button class="pill" data-action="search-term" data-v="${esc(t)}">${icon('clock')}${esc(t)}</button>`).join('')}<button class="btn plain" data-action="clear-history">清除</button></div></section>`;
   h += `<section class="section">${secHead('熱門關鍵字', '')}<div class="suggest">${sugg.map(t => [t, search(t).res.length]).filter(x => x[1]).map(([t, n]) => `<button class="pill" data-action="search-term" data-v="${esc(t)}">${esc(t)} <span class="muted">${n}</span></button>`).join('')}</div></section>
     <section class="section">${secHead('全部文獻', '依熱門程度排序')}</section></div><div id="results">${resultsHtml()}</div>`;
-  return ['搜尋', h];
+  return ['搜尋文獻', h];
 }
 function updateSearch() {
   const home = $('#searchHome'), res = $('#results'); if (!res) return;
@@ -1071,8 +1080,10 @@ function pageLibrary() {
 /* ================= 外部探索 ================= */
 const ext = { q: '', results: null, loading: false, err: '', sort: 'relevance', from: '2020', doi: '', preview: null };
 function pageExplore() {
-  const seg = [['openalex', 'OpenAlex 搜尋'], ['doi', 'DOI／連結匯入'], ['manual', '手動新增']];
-  let h = `<div class="page-head"><div><div class="eyebrow">連網功能</div><h2>外部探索</h2></div></div>
+  if (ui.ext === 'openalex') ui.ext = 'doi';
+  const seg = [['doi', 'DOI／連結匯入'], ['manual', '手動新增']];
+  let h = `<div class="page-head"><div><div class="eyebrow">把書庫沒有的文獻加進來</div><h2>新增文獻</h2></div><div class="hstack"><button class="btn soft" data-action="import-pdf">${icon('upload')}匯入 PDF</button></div></div>
+  <p class="lead-sm">已經知道是哪一篇：貼 DOI 或連結自動補齊書目，或手動輸入。想用關鍵字找論文，請到<a href="#/search" data-action="scope" data-v="world">搜尋文獻 → 學術資料庫</a>。</p>
   <div class="seg ext-tabs">${seg.map(([k, n]) => `<button class="${ui.ext === k ? 'on' : ''}" data-action="ext" data-v="${k}" data-k="ext-${k}">${n}</button>`).join('')}</div>`;
   if (ui.ext === 'openalex') {
     h += `<form class="search-bar" data-form="oa">${icon('globe')}<input data-input="ext.q" data-k="extq" value="${esc(ext.q)}" placeholder="輸入中文或英文關鍵字，例如：專利知識圖譜、patent knowledge graph" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
@@ -1093,13 +1104,13 @@ function pageExplore() {
       <div class="sheet-actions"><button class="btn" type="submit">${icon('plus')}加入書庫</button></div></form>`;
   }
   h += `<p class="notice mt">${icon('info')}<span>會把你輸入的關鍵字或 DOI 送到 OpenAlex／CrossRef 查詢；輸入中文時，會先送到 Google 翻譯（忙碌時改用 MyMemory）翻成英文。加入的文獻存在本機書庫。</span></p>`;
-  return ['外部探索', h];
+  return ['新增文獻', h];
 }
 function doiHtml() { return ext.loading ? '<div class="spinner"></div>' : ext.err ? `<div class="empty">${icon('info')}<h4>無法辨識</h4><p>${esc(ext.err)}</p></div>` : ext.preview ? previewHtml(ext.preview) : ''; }
 function extResultsHtml0() {
   if (ext.loading) return '<div class="spinner"></div>';
   if (ext.err) return `<div class="empty">${icon('info')}<h4>搜尋失敗</h4><p>${esc(ext.err)}</p></div>`;
-  if (!ext.results) return `<div class="empty">${icon('globe')}<h4>搜尋全世界的論文</h4><p>輸入英文關鍵字後按搜尋，結果可一鍵加入書庫。</p><div class="suggest" style="justify-content:center">${['patent knowledge graph', 'generative AI creativity', 'technology readiness level', 'LLM patent analysis', 'human-AI collaboration'].map(t => `<button class="pill" data-action="ext-term" data-v="${t}">${t}</button>`).join('')}</div></div>`;
+  if (!ext.results) return `<div class="empty">${icon('globe')}<h4>搜尋學術資料庫</h4><p>輸入中文或英文關鍵字後按搜尋，結果可一鍵加入書庫。</p><div class="suggest" style="justify-content:center">${['patent knowledge graph', 'generative AI creativity', 'technology readiness level', 'LLM patent analysis', 'human-AI collaboration'].map(t => `<button class="pill" data-action="ext-term" data-v="${t}">${t}</button>`).join('')}</div></div>`;
   if (!ext.results.length) return '<div class="empty"><h4>沒有結果</h4><p>換個關鍵字試試。</p></div>';
   return `<p class="result-info">OpenAlex 找到 ${(ext.total || ext.results.length).toLocaleString()} 篇，顯示前 ${ext.results.length} 篇</p><div class="list">${ext.results.map((a, i) => extItem(a, i)).join('')}</div>`;
 }
@@ -1196,7 +1207,7 @@ async function lookupDoi(doi) {
     a.cat = guessCat(a.t + ' ' + (a.en || '')); a.ja = abbrJ(a.j); return a;
   }
 }
-function updateExt() { const el = $('#extResults'); if (!el) return; el.innerHTML = ui.ext === 'doi' ? doiHtml() : extResultsHtml(); hydrateIcons(); }
+function updateExt() { const el = $('#extResults'); if (!el) return; el.innerHTML = parseHash().parts[0] === 'explore' && ui.ext === 'doi' ? doiHtml() : extResultsHtml(); hydrateIcons(); }
 
 /* ================= 研究洞察 ================= */
 function pageInsights() {
@@ -1899,7 +1910,8 @@ function guideHtml() {
       ['排行榜', '熱門、高引用、最新與每週一自動更新的本週推薦，可依分類篩選。'],
       ['分類', '依研究主題瀏覽，也可以依研究方法、期刊找。'],
       ['搜尋', '搜尋網站內的文獻，可依分類、年份、期刊、免費全文、有 PDF、未讀篩選與排序。快捷鍵 <kbd>/</kbd> 開搜尋頁，<kbd>Ctrl K</kbd> 在任何頁面快速搜尋與跳頁。'],
-      ['外部探索', '連到 OpenAlex 找全世界的論文，<b>可以直接輸入中文</b>，系統先翻成英文再查（機器翻譯，請人工確認關鍵字）；也可以貼 DOI 直接查書目。看到喜歡的按「取得」收進書庫。'],
+      ['搜尋文獻：本站收錄／學術資料庫', '「搜尋文獻」上方可切換：「本站收錄」只找網站收錄的文獻，打字就即時篩選；「學術資料庫」連到 OpenAlex（收錄超過兩億篇論文），<b>可以直接輸入中文</b>，系統先翻成英文再查（機器翻譯，請人工確認），按 Enter 搜尋，看到喜歡的按「取得」收進書庫。在本站找不到時，結果下方也有「搜尋學術資料庫」按鈕。'],
+      ['新增文獻', '已經知道是哪一篇：貼 DOI、出版社或 arXiv 連結自動補齊書目，或手動輸入；也可以匯入電腦裡的 PDF。'],
       ['研究洞察', '用圖表看資料庫的年份趨勢、主題分布與研究方法。'],
     ]],
     ['文獻頁', [
@@ -2542,7 +2554,8 @@ document.addEventListener('click', ev => {
     case 'export': exportList(ui.expScope === 'all' ? ALL.slice().sort(byScore) : Object.entries(S.lib).filter(([i, e]) => e.saved && BYID.get(i)).map(([i]) => BYID.get(i)), v); closeSheet(); break;
     case 'backup': download(`litsearch-backup-${today()}.json`, JSON.stringify({ app: 'LitSearch AI', exportedAt: new Date().toISOString(), lib: S.lib, custom: S.custom, history: S.history, proj: S.proj }, null, 2), 'application/json'); closeSheet(); break;
     case 'ext': ui.ext = v; ext.err = ''; render(); break;
-    case 'ext-term': ext.q = v; render(); runOpenAlex(); break;
+    case 'ext-term': ext.q = v; ui.q = v; render(); runOpenAlex(); break;
+    case 'scope': ev.preventDefault(); ui.scope = v; if (v === 'world' && ui.q.trim() && ext.q !== ui.q.trim()) { ext.q = ui.q.trim(); ext.results = null; setTimeout(runOpenAlex, 0); } if (location.hash.split('?')[0] !== '#/search') go('#/search'); else render(); break;
     case 'ext-add': { const n = addCustom(ext.results[+v]); if (n) { updateExt(); renderNav(); } break; }
     case 'preview-add': { const n = addCustom(ext.preview); if (n) go('#/article/' + n.id); break; }
     case 'ins-cat': go('#/category/' + v); break;
@@ -2635,6 +2648,7 @@ document.addEventListener('submit', ev => {
   if (f === 'folder') { const p = projById(ev.target.dataset.pid); const n = (fd.name || '').trim().slice(0, 40); if (!p || !n) return; if (ev.target.dataset.fid) p.folders.find(x => x.id === ev.target.dataset.fid).name = n; else { const fo = { id: 'f' + Date.now().toString(36), name: n }; p.folders.push(fo); ui.pjFolder = fo.id; } p.updated = Date.now(); saveState(); closeSheet(); render(); return; }
   if (f === 'meta') { const a = S.custom.find(x => x.id === ev.target.dataset.id); if (!a) return; const doi = (fd.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim(); Object.assign(a, { t: fd.t.trim() || a.t, tz: fd.tz.trim() || null, au: fd.au.trim(), y: fd.y ? Number(fd.y) : null, j: fd.j.trim() || '未知來源', ja: abbrJ(fd.j.trim()), v: fd.v.trim() || null, p: fd.p.trim() || null, doi: doi || null, url: a.url || (doi ? 'https://doi.org/' + doi : null), chk: false }); saveState(); rebuildIndex(); closeSheet(); render(); toast('書目已更新'); return; }
   if (f === 'oa') runOpenAlex();
+  if (f === 'world') { ext.q = ui.q.trim(); if (!ext.q) return; pushHistory(ext.q); runOpenAlex(); return; }
   else if (f === 'doi') runDoi();
   else if (f === 'manual') {
     const d = Object.fromEntries(new FormData(ev.target)); if (!d.t.trim()) return toast('請輸入標題');
