@@ -682,6 +682,8 @@ const reasonOf = r => r.why ? `符合你的興趣：${r.why}` : r.because ? `因
 
 /* ================= 路由 ================= */
 const NAV = [
+  { h: '#/library', n: '我的書庫', i: 'book', g: 'mine' },
+  { h: '#/projects', n: '我的專案', i: 'folder', g: 'mine' },
   { h: '#/today', n: '今日', i: 'today' },
   { h: '#/foryou', n: '為你推薦', i: 'star' },
   { h: '#/charts', n: '排行榜', i: 'chart' },
@@ -689,8 +691,6 @@ const NAV = [
   { h: '#/search', n: '搜尋', i: 'search' },
   { h: '#/explore', n: '外部探索', i: 'globe' },
   { h: '#/insights', n: '研究洞察', i: 'insight' },
-  { h: '#/library', n: '我的書庫', i: 'book' },
-  { h: '#/projects', n: '專案', i: 'folder' },
 ];
 const TABS = ['#/today', '#/charts', '#/categories', '#/search', '#/library'];
 const DEF_F = () => ({ cat: 'all', year: 'all', j: 'all', oa: false, pdf: false, unread: false, zh: false, sort: 'rel' });
@@ -744,7 +744,8 @@ function renderNav() {
   const counts = {}; ALL.forEach(a => counts[a.cat] = (counts[a.cat] || 0) + 1);
   const libN = Object.values(S.lib).filter(e => e.saved).length;
   const { h } = parseHash();
-  let s = NAV.map(n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : n.h === '#/projects' && allProj().length ? `<span class="cnt">${S.proj.length}</span>` : ''}</a>`).join('');
+  const navA = n => `<a class="nav-item ${active === n.h ? 'on' : ''}" href="${n.h}">${icon(n.i)}<span>${n.n}</span>${n.h === '#/library' && libN ? `<span class="cnt">${libN}</span>` : n.h === '#/projects' && allProj().length ? `<span class="cnt">${allProj().length}</span>` : ''}</a>`;
+  let s = '<div class="nav-group mine"><div class="sec first">閱讀與整理</div>' + NAV.filter(n => n.g === 'mine').map(navA).join('') + '</div><div class="sec">探索文獻</div>' + NAV.filter(n => !n.g).map(navA).join('');
   s += '<div class="sec">分類</div>' + Object.entries(CATS).filter(([k]) => counts[k]).map(([k, c]) => `<a class="nav-item ${h === '#/category/' + k ? 'on' : ''}" href="#/category/${k}"><span class="nav-dot" style="--tone:${c.tone}"></span><span>${c.name}</span><span class="cnt">${counts[k]}</span></a>`).join('');
   $('#sideNav').innerHTML = s;
   const m = me(); const ac = $('#acctChip');
@@ -1676,12 +1677,13 @@ function acctMenu(anchor) {
   const row = (act, ic, label, v = '', extra = '') => `<button role="menuitem" data-action="${act}" ${v ? `data-v="${v}"` : ''}>${icon(ic)}<span>${label}</span>${extra}</button>`;
   const el = document.createElement('div'); el.className = 'menu-pop'; el.setAttribute('role', 'menu');
   el.innerHTML = `<div class="mp-mail">${m.guest ? '訪客模式・資料存在這台電腦' : esc(m.email || m.name)}</div>
+    ${row('menu-go', 'book', '我的書庫', '#/library')}${row('menu-go', 'folder', '我的專案', '#/projects')}<hr>
     ${row('menu-go', 'gear', '設定', '#/account', '<kbd>Ctrl ,</kbd>')}
     ${row('rd-look', 'read', '閱讀外觀')}
     ${row('menu-lang', 'globe', '語言')}
     ${row('menu-help', 'help', '說明', '', '<span class="mp-chev">›</span>')}
     <a role="menuitem" href="https://github.com/Judy7113/litsearch/issues/new" target="_blank" rel="noopener">${icon('chat')}<span>傳送意見回饋</span></a>
-    <hr>${row('menu-go', 'folder', '我的專案', '#/projects')}${isStandalone() ? '' : row('menu-install', 'download', '取得 App（安裝到桌面或手機）')}
+    ${isStandalone() ? '' : `<hr>${row('menu-install', 'download', '取得 App（安裝到桌面或手機）')}`}
     <hr>${m.guest ? row('menu-login', 'user', AUTH.enabled ? '登入／註冊' : '登入（尚未開啟）') : row('menu-logout', 'logout', '登出')}`;
   document.body.appendChild(el);
   const w = 272; el.style.width = w + 'px';

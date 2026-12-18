@@ -862,3 +862,8 @@ details.guide[open] summary::after { transform: rotate(90deg); }
   .rd-tools::-webkit-scrollbar { display: none; }
   .rd-tools > * { flex: none; }
 }
+
+/* ===== 側欄：閱讀與整理 分組 ===== */
+.side-nav .nav-group.mine { display: flex; flex-direction: column; gap: 1px; padding: 4px 4px 6px; margin: 2px 0 4px; border-radius: 12px; background: var(--accent-soft); }
+.side-nav .nav-group.mine .sec.first { padding-top: 6px; color: var(--accent); }
+.side-nav .nav-group.mine .nav-item { font-weight: 600; }
