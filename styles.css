@@ -922,3 +922,18 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 .draft-box { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); overflow: hidden; }
 .draft-acts { padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .draft-text { display: block; width: 100%; min-height: 460px; border: 0; padding: 16px 18px; font: 15px/1.9 var(--font, inherit); background: transparent; color: var(--text); resize: vertical; outline: none; }
+
+/* ===== 文獻整理表 ===== */
+.tb-colbtn { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 600; color: var(--text); background: none; border: 0; padding: 2px 6px; margin: -2px -6px; border-radius: 6px; cursor: pointer; }
+.tb-colbtn span { color: var(--text-3); }
+.tb-colbtn:hover { background: var(--surface-3); }
+.tb-cell { position: relative; }
+.tb-cell .mx-c { white-space: pre-wrap; padding-right: 22px; min-height: 3em; }
+.tb-cell .mx-c:empty::before { content: '點一下輸入'; color: var(--text-3); font-size: 12px; }
+.tb-fill { position: absolute; top: 0; right: 0; width: 22px; height: 22px; border-radius: 6px; border: 0; background: var(--surface-3); color: var(--accent); font-weight: 700; cursor: pointer; opacity: .55; }
+.tb-cell:hover .tb-fill, .tb-fill:focus { opacity: 1; }
+.mx .mx-who .act { font-size: 12px; }
+.tb-src { align-items: flex-start; gap: 12px; }
+.tb-src p { margin: 4px 0 0; font-size: 13.5px; line-height: 1.55; }
+.tb-src p.zh { color: var(--text-2); }
+.seg label { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; font-size: 13.5px; }
