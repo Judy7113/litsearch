@@ -861,8 +861,15 @@ function pageSearch() {
   if (ui.scope === 'world') {
     return ['搜尋文獻', `<div class="page-head"><div><div class="eyebrow">OpenAlex・超過兩億篇論文</div><h2>搜尋文獻</h2></div></div>${scope}
     <form class="search-bar" data-form="world">${icon('globe')}<input id="q" type="search" data-input="q" data-k="q" value="${esc(ui.q)}" placeholder="輸入中文或英文關鍵字，按 Enter 搜尋，例如：專利知識圖譜" autocomplete="off" enterkeyhint="search"><button class="btn" type="submit">搜尋</button></form>
-    <div class="filters"><label class="pill">年份：<select data-input="ext.from" data-k="extfrom">${['2024', '2022', '2020', '2015', 'all'].map(y => `<option value="${y}" ${ext.from === y ? 'selected' : ''}>${y === 'all' ? '不限' : y + ' 以後'}</option>`).join('')}</select></label>
-    <label class="pill">排序：<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label></div>
+    <div class="filters ext-f"><span class="pill yr">年份 <input type="number" min="1900" max="2100" placeholder="不限" data-input="ext.from" data-k="extfrom" value="${esc(ext.from === 'all' ? '' : ext.from)}"> – <input type="number" min="1900" max="2100" placeholder="不限" data-input="ext.to" data-k="extto" value="${esc(ext.to)}"></span>
+    ${ext.jid ? `<span class="pill on">${icon('book')}${esc(ext.jname)}<button class="x" data-action="ext-jclear" aria-label="取消限定期刊">${icon('x')}</button></span>` : `<button class="pill" data-action="ext-journal">${icon('book')}限定期刊</button>`}
+    <label class="pill ${ext.method ? 'on' : ''}"><select data-input="ext.method" data-k="extmethod"><option value="">研究方法：不限</option>${Object.entries(EXT_METHODS).map(([k, [n]]) => `<option value="${k}" ${ext.method === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="pill ${ext.type ? 'on' : ''}"><select data-input="ext.type" data-k="exttype"><option value="">文獻類型：不限</option>${Object.entries(EXT_TYPES).map(([k, [n]]) => `<option value="${k}" ${ext.type === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="pill ${ext.cite ? 'on' : ''}"><select data-input="ext.cite" data-k="extcite"><option value="">引用次數：不限</option>${[10, 50, 100, 500].map(n => `<option value="${n}" ${String(ext.cite) === String(n) ? 'selected' : ''}>至少 ${n} 次</option>`).join('')}</select></label>
+    <button class="pill ${ext.oa ? 'on' : ''}" data-action="ext-oa" aria-pressed="${ext.oa}">免費全文</button>
+    <span class="spacer"></span><label class="pill">排序：<select data-input="ext.sort" data-k="extsort"><option value="relevance" ${ext.sort === 'relevance' ? 'selected' : ''}>相關度</option><option value="cited" ${ext.sort === 'cited' ? 'selected' : ''}>引用次數</option><option value="new" ${ext.sort === 'new' ? 'selected' : ''}>最新</option></select></label>
+    ${ext.to || ext.jid || ext.method || ext.type || ext.cite || ext.oa || ext.from !== '2020' ? '<button class="btn plain" data-action="ext-reset">清除條件</button>' : ''}</div>
+    ${ext.method ? `<p class="small muted" style="margin:-4px 0 10px">研究方法是用標題與摘要裡的關鍵字判斷（${esc(EXT_METHODS[ext.method][1].split('|').join('、'))}），可能有漏找或誤判。</p>` : ''}
     <div id="extResults">${extResultsHtml()}</div><p class="notice mt">${icon('info')}<span>會把關鍵字送到 OpenAlex 查詢；輸入中文時會先用 Google 翻譯（忙碌時改用 MyMemory）翻成英文，翻譯結果請人工確認。按「取得」會加入你的書庫。</span></p>`];
   }
   let h = `<div class="page-head"><div><div class="eyebrow">${ALL.length} 篇文獻</div><h2>搜尋文獻</h2></div></div>${scope}
@@ -1078,7 +1085,38 @@ function pageLibrary() {
 }
 
 /* ================= 外部探索 ================= */
-const ext = { q: '', results: null, loading: false, err: '', sort: 'relevance', from: '2020', doi: '', preview: null };
+const ext = { q: '', results: null, loading: false, err: '', sort: 'relevance', from: '2020', to: '', jn: '', jid: '', jname: '', method: '', type: '', cite: '', oa: false, doi: '', preview: null };
+// 學術資料庫的進階條件
+const EXT_METHODS = { survey: ['問卷調查', 'survey|questionnaire'], qual: ['質性研究（訪談等）', 'qualitative|interview|interviews|ethnography|grounded theory'], exp: ['實驗研究', 'experiment|experiments|experimental|randomized'], case: ['個案研究', 'case study|case studies'], review: ['文獻回顧／統合分析', 'systematic review|literature review|meta-analysis'], quant: ['次級資料／計量分析', 'panel data|regression|econometric|archival data'], design: ['設計科學', 'design science'], mixed: ['混合方法', 'mixed method|mixed-method|mixed methods'], ml: ['機器學習／文字探勘', 'machine learning|deep learning|text mining|topic model'] };
+const EXT_TYPES = { journal: ['期刊論文', 'type:article,primary_location.source.type:journal'], conf: ['研討會論文', 'primary_location.source.type:conference'], review: ['回顧型文章', 'type:review'], chapter: ['書籍章節', 'type:book-chapter'], thesis: ['學位論文', 'type:dissertation'], preprint: ['預印本', 'type:preprint'] };
+function extFilters() {
+  const f = []; const y0 = parseInt(ext.from, 10), y1 = parseInt(ext.to, 10);
+  if (y0 && y1) f.push(`publication_year:${Math.min(y0, y1)}-${Math.max(y0, y1)}`); else if (y0) f.push(`publication_year:>${y0 - 1}`); else if (y1) f.push(`publication_year:<${y1 + 1}`);
+  if (ext.jid) f.push('primary_location.source.id:' + ext.jid);
+  if (ext.method && EXT_METHODS[ext.method]) f.push('title_and_abstract.search:' + EXT_METHODS[ext.method][1]);
+  if (ext.type && EXT_TYPES[ext.type]) f.push(EXT_TYPES[ext.type][1]);
+  if (+ext.cite) f.push('cited_by_count:>' + (+ext.cite - 1));
+  if (ext.oa) f.push('is_oa:true');
+  return f.join(',');
+}
+async function extFindJournal(name) {
+  const r = await fetch('https://api.openalex.org/sources?' + new URLSearchParams({ search: name, 'per-page': '6', select: 'id,display_name,works_count,type' })); if (!r.ok) throw new Error('OpenAlex 回應 ' + r.status);
+  return ((await r.json()).results || []).map(x => ({ id: x.id.split('/').pop(), name: x.display_name, n: x.works_count, type: x.type }));
+}
+function extJournalSheet() {
+  const own = [...new Set(ALL.map(a => a.j).filter(j => j && j !== '未知來源'))].sort();
+  openSheet(`<h3>限定期刊</h3><p class="lead">輸入期刊名稱（英文）搜尋，或從網站收錄的期刊挑一個。</p>
+  <form class="hstack" data-form="ext-jn"><input class="field" name="jn" value="${esc(ext.jn)}" placeholder="例如 MIS Quarterly、Research Policy" style="flex:1" autocomplete="off"><button class="btn" type="submit">${icon('search')}找期刊</button></form>
+  <div id="jnRes" class="mt"></div>
+  <h4 class="mt">網站收錄的期刊</h4><div class="suggest">${own.map(j => `<button class="pill" data-action="ext-jpick" data-v="${esc(j)}">${esc(j)}</button>`).join('')}</div>`);
+}
+async function extJournalSearch(name, auto) {
+  const box = $('#jnRes'); if (box) box.innerHTML = '<div class="spinner"></div>';
+  try { const list = await extFindJournal(name);
+    if (auto && list[0]) { ext.jid = list[0].id; ext.jname = list[0].name; ext.jn = name; closeSheet(); render(); if (ext.q) runOpenAlex(); return; }
+    if ($('#jnRes')) { $('#jnRes').innerHTML = list.length ? `<div class="opt-list">${list.map(x => `<button class="opt" data-action="ext-jset" data-v="${esc(x.id)}" data-k2="${esc(x.name)}">${icon('book')}<div><b>${esc(x.name)}</b><small>${x.type === 'conference' ? '研討會' : x.type === 'journal' ? '期刊' : esc(x.type || '')}・${(x.n || 0).toLocaleString()} 篇</small></div></button>`).join('')}</div>` : '<p class="muted">找不到這個期刊，換個寫法試試（用英文全名）。</p>'; hydrateIcons(); }
+  } catch (e) { if ($('#jnRes')) $('#jnRes').innerHTML = `<p class="muted">${esc(e.message)}</p>`; }
+}
 function pageExplore() {
   if (ui.ext === 'openalex') ui.ext = 'doi';
   const seg = [['doi', 'DOI／連結匯入'], ['manual', '手動新增']];
@@ -1166,7 +1204,7 @@ async function runOpenAlex() {
   ext.trFail = false;
   if (/[一-鿿]/.test(q)) { try { const en = await trToEn(q); if (en && !/[一-鿿]/.test(en)) { ext.qZh = q; ext.qEn = en; q = en; } else ext.trFail = true; } catch { ext.trFail = true; } }
   const params = new URLSearchParams({ search: q, 'per-page': '25' });
-  if (ext.from !== 'all') params.set('filter', `from_publication_date:${ext.from}-01-01`);
+  const flt = extFilters(); if (flt) params.set('filter', flt);
   if (ext.sort === 'cited') params.set('sort', 'cited_by_count:desc'); if (ext.sort === 'new') params.set('sort', 'publication_date:desc');
   try { const r = await fetch('https://api.openalex.org/works?' + params); if (!r.ok) throw new Error('OpenAlex 回應 ' + r.status); const d = await r.json(); ext.total = d.meta && d.meta.count; ext.results = d.results.map(fromOpenAlex).map(a => (a.cat = guessCat(a.t + ' ' + (a.en || '')), a)); }
   catch (e) { ext.err = '連不上 OpenAlex：' + e.message + '。請確認網路連線。'; }
@@ -1910,7 +1948,7 @@ function guideHtml() {
       ['排行榜', '熱門、高引用、最新與每週一自動更新的本週推薦，可依分類篩選。'],
       ['分類', '依研究主題瀏覽，也可以依研究方法、期刊找。'],
       ['搜尋', '搜尋網站內的文獻，可依分類、年份、期刊、免費全文、有 PDF、未讀篩選與排序。快捷鍵 <kbd>/</kbd> 開搜尋頁，<kbd>Ctrl K</kbd> 在任何頁面快速搜尋與跳頁。'],
-      ['搜尋文獻：本站收錄／學術資料庫', '「搜尋文獻」上方可切換：「本站收錄」只找網站收錄的文獻，打字就即時篩選；「學術資料庫」連到 OpenAlex（收錄超過兩億篇論文），<b>可以直接輸入中文</b>，系統先翻成英文再查（機器翻譯，請人工確認），按 Enter 搜尋，看到喜歡的按「取得」收進書庫。在本站找不到時，結果下方也有「搜尋學術資料庫」按鈕。'],
+      ['搜尋文獻：本站收錄／學術資料庫', '「搜尋文獻」上方可切換：「本站收錄」只找網站收錄的文獻，打字就即時篩選；「學術資料庫」連到 OpenAlex（收錄超過兩億篇論文），<b>可以直接輸入中文</b>，系統先翻成英文再查（機器翻譯，請人工確認），按 Enter 搜尋。可以設定年份範圍（例如 2020–2027）、限定期刊、研究方法（問卷、質性、實驗、個案、文獻回顧等，依標題與摘要關鍵字判斷）、文獻類型（期刊、研討會、回顧、學位論文等）、最少引用次數與只看免費全文。看到喜歡的按「取得」收進書庫。在本站找不到時，結果下方也有「搜尋學術資料庫」按鈕。'],
       ['新增文獻', '已經知道是哪一篇：貼 DOI、出版社或 arXiv 連結自動補齊書目，或手動輸入；也可以匯入電腦裡的 PDF。'],
       ['研究洞察', '用圖表看資料庫的年份趨勢、主題分布與研究方法。'],
     ]],
@@ -2554,6 +2592,12 @@ document.addEventListener('click', ev => {
     case 'export': exportList(ui.expScope === 'all' ? ALL.slice().sort(byScore) : Object.entries(S.lib).filter(([i, e]) => e.saved && BYID.get(i)).map(([i]) => BYID.get(i)), v); closeSheet(); break;
     case 'backup': download(`litsearch-backup-${today()}.json`, JSON.stringify({ app: 'LitSearch AI', exportedAt: new Date().toISOString(), lib: S.lib, custom: S.custom, history: S.history, proj: S.proj }, null, 2), 'application/json'); closeSheet(); break;
     case 'ext': ui.ext = v; ext.err = ''; render(); break;
+    case 'ext-journal': extJournalSheet(); break;
+    case 'ext-jpick': extJournalSearch(v, true); break;
+    case 'ext-jset': ext.jid = v; ext.jname = t.dataset.k2; closeSheet(); render(); if (ext.q) runOpenAlex(); break;
+    case 'ext-jclear': ext.jid = ''; ext.jname = ''; render(); if (ext.q) runOpenAlex(); break;
+    case 'ext-oa': ext.oa = !ext.oa; render(); if (ext.q) runOpenAlex(); break;
+    case 'ext-reset': Object.assign(ext, { from: '2020', to: '', jid: '', jname: '', jn: '', method: '', type: '', cite: '', oa: false }); render(); if (ext.q) runOpenAlex(); break;
     case 'ext-term': ext.q = v; ui.q = v; render(); runOpenAlex(); break;
     case 'scope': ev.preventDefault(); ui.scope = v; if (v === 'world' && ui.q.trim() && ext.q !== ui.q.trim()) { ext.q = ui.q.trim(); ext.results = null; setTimeout(runOpenAlex, 0); } if (location.hash.split('?')[0] !== '#/search') go('#/search'); else render(); break;
     case 'ext-add': { const n = addCustom(ext.results[+v]); if (n) { updateExt(); renderNav(); } break; }
@@ -2589,7 +2633,7 @@ document.addEventListener('change', ev => {
   else if (k === 'tb-pj') { ui.tbPj = t.value; tbReaderSheet(ui.tbQ); }
   else if (k.startsWith('f.')) { ui.f[k.slice(2)] = t.value; ui.limit = 30; render(); }
   else if (k === 'libSort') { ui.libSort = t.value; render(); }
-  else if (k === 'ext.from' || k === 'ext.sort') { ext[k.slice(4)] = t.value; if (ext.q) runOpenAlex(); }
+  else if (['ext.from', 'ext.to', 'ext.sort', 'ext.method', 'ext.type', 'ext.cite'].includes(k)) { ext[k.slice(4)] = t.value; if (parseHash().parts[0] === 'search') render(); if (ext.q) runOpenAlex(); }
   else if (k === 'tr-engine') { S.tr = t.value; saveState(); builtin = null; document.querySelectorAll('.para').forEach(el => { if (el.dataset.tr !== 'q') { el.dataset.tr = ''; const z = el.querySelector('.zh'); z.hidden = true; z.textContent = ''; } }); toast(S.tr === 'google' ? '改用 Google 翻譯（文字會送到 Google）' : '改用瀏覽器內建翻譯（不外傳）'); }
   else if (k === 'pdf-file') importPdf(t.dataset.id, t.files[0]);
   else if (k === 'pdf-new') importNewPdfs(t.files, t.dataset.pid || '');
@@ -2648,6 +2692,7 @@ document.addEventListener('submit', ev => {
   if (f === 'folder') { const p = projById(ev.target.dataset.pid); const n = (fd.name || '').trim().slice(0, 40); if (!p || !n) return; if (ev.target.dataset.fid) p.folders.find(x => x.id === ev.target.dataset.fid).name = n; else { const fo = { id: 'f' + Date.now().toString(36), name: n }; p.folders.push(fo); ui.pjFolder = fo.id; } p.updated = Date.now(); saveState(); closeSheet(); render(); return; }
   if (f === 'meta') { const a = S.custom.find(x => x.id === ev.target.dataset.id); if (!a) return; const doi = (fd.doi || '').replace(/^https?:\/\/(dx\.)?doi\.org\//i, '').trim(); Object.assign(a, { t: fd.t.trim() || a.t, tz: fd.tz.trim() || null, au: fd.au.trim(), y: fd.y ? Number(fd.y) : null, j: fd.j.trim() || '未知來源', ja: abbrJ(fd.j.trim()), v: fd.v.trim() || null, p: fd.p.trim() || null, doi: doi || null, url: a.url || (doi ? 'https://doi.org/' + doi : null), chk: false }); saveState(); rebuildIndex(); closeSheet(); render(); toast('書目已更新'); return; }
   if (f === 'oa') runOpenAlex();
+  if (f === 'ext-jn') { ext.jn = (fd.jn || '').trim(); if (ext.jn) extJournalSearch(ext.jn); return; }
   if (f === 'world') { ext.q = ui.q.trim(); if (!ext.q) return; pushHistory(ext.q); runOpenAlex(); return; }
   else if (f === 'doi') runDoi();
   else if (f === 'manual') {
