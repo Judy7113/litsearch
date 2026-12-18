@@ -598,6 +598,24 @@ const AUTH_ERR = {
 const authMsg = e => AUTH_ERR[e && e.code] || (e && e.message) || '發生錯誤';
 const me = () => AUTH.user ? { name: (AUTH.profile && AUTH.profile.name) || AUTH.user.displayName || (AUTH.user.email || '').split('@')[0] || '使用者', avatar: AUTH.profile ? AUTH.profile.avatar : 0, email: AUTH.user.email, guest: false }
   : { name: S.profile.name || '訪客', avatar: S.profile.avatar || 0, guest: true };
+/* 訪客統計（Google Analytics）：只記錄看了哪一類頁面，不送 Email、筆記或邀請連結；可在隱私權設定關閉 */
+const STATS = { an: null, mod: null };
+const statsOff = () => localStorage.getItem('ls-noga') === '1' || navigator.doNotTrack === '1';
+async function initStats(fa, base) {
+  if (!window.LS_FIREBASE.measurementId || statsOff()) return;
+  try {
+    STATS.mod = await import(base + 'firebase-analytics.js');
+    if (!(await STATS.mod.isSupported())) return;
+    STATS.an = STATS.mod.initializeAnalytics(fa, { config: { send_page_view: false } });
+    STATS.mod.setUserProperties(STATS.an, { ui_lang: LANG });
+    statsPage();
+  } catch (e) { console.warn('stats', e); }
+}
+function statsPage() {
+  if (!STATS.an || statsOff()) return;
+  const r = parseHash().parts[0] || 'today';   // 只送頁面種類，例如 /article，不送文獻編號或邀請碼
+  try { STATS.mod.logEvent(STATS.an, 'page_view', { page_title: r, page_location: location.origin + location.pathname + r, page_path: '/' + r }); } catch {}
+}
 async function initAuth() {
   if (!AUTH.enabled) { AUTH.ready = true; return; }
   try {
@@ -605,6 +623,7 @@ async function initAuth() {
     const mock = location.hostname === 'localhost' && localStorage.getItem('ls-mockfb') ? await import('./tools/mockfb.js') : null; // 只有本機測試用
     const [app, A, F] = mock ? [mock.app, mock.A, mock.F] : await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-auth.js'), import(base + 'firebase-firestore.js')]);
     const fa = app.initializeApp(window.LS_FIREBASE);
+    if (!mock) initStats(fa, base);
     AUTH.fb = { auth: A.getAuth(fa), db: F.getFirestore(fa), A, F };
     A.getRedirectResult(AUTH.fb.auth).catch(e => toast(authMsg(e)));
     A.onAuthStateChanged(AUTH.fb.auth, async u => {
@@ -2069,6 +2088,7 @@ function legalHtml() {
   <div class="lg-rows">${row('data', '我們如何保存你的資料')}${row('ext', '哪些內容會送到外部服務')}${row('copy', '著作權與分享 PDF 的注意事項')}${row('lic', '資料來源與開放原始碼授權')}${row('note', '使用注意事項（機器翻譯與自動整理）')}</div>
   <h4 class="lg-h">偏好設定</h4>
   ${pref('使用 Google 翻譯', '比較準，但要翻譯的文字會送到 Google（忙碌時改用 MyMemory）。關閉後改用瀏覽器內建翻譯，文字不外傳，但不是每個瀏覽器都有。', S.tr !== 'builtin', 'pv-tr')}
+  ${pref('匿名訪客統計', '用 Google Analytics 統計有多少人來、看了哪幾類頁面，幫助改進網站。不會送出你的 Email、筆記或文獻內容。這個設定只影響這台電腦。', !statsOff(), 'pv-ga')}
   ${pref('依興趣上網找新論文', '「為你推薦」會把你的興趣關鍵字（英文）送到 OpenAlex，查最近 45 天的論文。', prefOf().live !== false, 'pv-live')}
   ${pref('自動分享 PDF 給組員', '在小組共用專案裡，自動上傳你電腦裡的 PDF 給成員。請只分享開放取用或你有權分享的檔案。', S.sharePdf !== false, 'pv-share')}`;
 }
@@ -2082,6 +2102,7 @@ const LEGAL = {
   ext: ['哪些內容會送到外部服務', `<dl class="info help-dl">
     <div><dt>OpenAlex</dt><dd>外部探索的搜尋關鍵字、依興趣找新論文的關鍵字、匯入 PDF 時找到的 DOI，用來查詢論文書目。</dd></div>
     <div><dt>CrossRef</dt><dd>用 DOI 查詢書目時送出的 DOI。</dd></div>
+    <div><dt>Google Analytics</dt><dd>匿名訪客統計：看了哪一類頁面（例如「今日」「閱讀器」）、介面語言、大概地區與裝置類型。不送 Email、筆記、文獻內容或邀請連結。可在「隱私權與授權 → 匿名訪客統計」關閉；瀏覽器開啟「不要追蹤」時不會啟用。</dd></div>
     <div><dt>Google 翻譯／MyMemory</dt><dd>要翻譯的英文段落、摘要、標題，以及外部搜尋時輸入的中文關鍵字。可在下方關閉，改用瀏覽器內建翻譯。</dd></div>
     <div><dt>Google Firebase</dt><dd>登入資訊（Email、名稱）與同步的書庫資料。</dd></div>
     <div><dt>不會送出</dt><dd>你的筆記、螢光筆重點、PDF 內容（除了上面說的翻譯段落和共用專案）都不會送到其他地方。網站沒有廣告與追蹤程式。</dd></div></dl>`],
@@ -2568,6 +2589,7 @@ document.addEventListener('click', ev => {
     case 'rd-look': closeMenu(); rdLookSheet(); break;
     case 'rd-fig-page': RD.mode = 'page'; RD.cur = +v; rdRender(); break;
     case 'legal': legalSheet(v); break;
+    case 'pv-ga': if (statsOff()) { localStorage.removeItem('ls-noga'); toast(navigator.doNotTrack === '1' ? '瀏覽器開了「不要追蹤」，統計仍不會啟用' : '已開啟匿名訪客統計，重新整理後生效'); } else { localStorage.setItem('ls-noga', '1'); if (STATS.an) try { STATS.mod.setAnalyticsCollectionEnabled(STATS.an, false); } catch {} toast('已關閉匿名訪客統計'); } render(); break;
     case 'pv-tr': S.tr = S.tr === 'builtin' ? 'google' : 'builtin'; builtin = null; saveState(); render(); toast(S.tr === 'google' ? '改用 Google 翻譯' : '改用瀏覽器內建翻譯（不外傳）'); break;
     case 'pv-live': { const p = prefOf(); p.live = p.live === false; p.updated = Date.now(); saveState(); ui.live = null; render(); toast(p.live ? '已開啟：依興趣上網找新論文' : '已關閉：不再把興趣關鍵字送到 OpenAlex'); break; }
     case 'pv-share': S.sharePdf = S.sharePdf === false; saveState(); render(); { const ts = $('#sheet .team-sheet'); if (ts && !$('#sheetWrap').hidden) teamSheet(ts.dataset.pid); } toast(S.sharePdf ? '已開啟自動分享 PDF 給組員' : '已關閉：PDF 只留在自己電腦'); break;
@@ -2772,6 +2794,7 @@ document.addEventListener('submit', ev => {
 $('#backBtn').addEventListener('click', () => { if (history.length > 1) history.back(); else go('#/today'); });
 window.addEventListener('scroll', () => $('#topbar').classList.toggle('scrolled', window.scrollY > 30), { passive: true });
 window.addEventListener('hashchange', render);
+window.addEventListener('hashchange', statsPage);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => !S.theme && applyTheme());
 
 /* ================= 啟動 ================= */
