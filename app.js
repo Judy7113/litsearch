@@ -1316,7 +1316,8 @@ function projList(pid, all) {
 }
 function pageProjects() {
   let h = `<div class="page-head"><div><div class="eyebrow">整理</div><h2>專案</h2></div><div class="hstack"><button class="btn" data-action="pj-new">${icon('plus')}新增專案</button></div></div>
-  <p class="muted" style="margin:-6px 0 18px">把為同一篇論文、報告或計畫找的參考文獻放在一起，用資料夾分類，一鍵輸出 APA 參考文獻。</p>`;
+  <p class="muted" style="margin:-6px 0 18px">把為同一篇論文、報告或計畫找的參考文獻放在一起，用資料夾分類，一鍵輸出 APA 參考文獻。</p>
+  <form class="pj-join" data-form="pj-join">${icon('user')}<div class="pj-join-t"><b>加入組員的專案</b><small>把組員傳給你的邀請連結貼上來，就能直接加入${AUTH.user ? '' : '（需要先登入）'}</small></div><input class="field" name="link" placeholder="貼上邀請連結，例如 https://judy7113.github.io/litsearch/#/join/…" autocomplete="off"><button class="btn" type="submit">加入</button></form>`;
   if (!allProj().length) return ['專案', h + `<div class="empty">${icon('folder')}<h4>還沒有專案</h4><p>例如建立「碩士論文第二章」「專利知識圖譜計畫」，再把書庫裡的文獻或電腦裡的 PDF 放進去。</p><p class="mt"><button class="btn" data-action="pj-new">${icon('plus')}建立第一個專案</button></p></div>`];
   h += `<div class="pj-grid">${allProj().sort((a, b) => b.updated - a.updated).map(p => {
     const arts = projList(p.id, true); const nPdf = arts.filter(a => hasPdf(a.id)).length;
@@ -1914,7 +1915,7 @@ function guideHtml() {
       ['我的書庫', '依狀態（想讀、閱讀中、已讀）、有筆記、有 PDF 與標籤篩選，可依更新時間、評分、年份排序。'],
       ['匯入電腦裡的 PDF', '書庫或專案頁按「匯入 PDF」，可一次拖很多檔案。有 DOI／arXiv 會自動補齊書目，沒有的標「書目待確認」。'],
       ['專案', '像 Zotero：建立專案、分資料夾（如文獻探討、研究方法），同一篇可放進多個專案，可在專案內移動資料夾。'],
-      ['小組共用專案', '專案頁按「和組員共用」→ 轉成共用專案 → 複製邀請連結傳給組員，對方登入後就會加入。所有成員共享文獻、資料夾、引用的句子和 PDF（每份最多 15 MB），有人修改會即時更新；個人筆記與螢光筆重點不共享。只有拿到連結並登入的人才能看和改，建立者可以移除成員或重設連結。'],
+      ['小組共用專案', '專案頁按「和組員共用」→ 轉成共用專案 → 複製邀請連結傳給組員。組員點連結、或在「我的專案」頁上方的「加入組員的專案」貼上連結，登入後就會加入。所有成員共享文獻、資料夾、引用的句子和 PDF（每份最多 15 MB），有人修改會即時更新；個人筆記與螢光筆重點不共享。只有拿到連結並登入的人才能看和改，建立者可以移除成員或重設連結。'],
       ['文獻整理表（寫作工具）', '專案頁「寫作工具」→「文獻整理表」。欄位名稱自己訂（例如研究問題、理論基礎、自變數、研究場域），按欄位名稱可改名、左右移動或刪除；可勾選哪些文獻要放進表格。格子直接打字，或按格子的＋從這篇的重點、引用句子、筆記挑一句放進來；在閱讀器框選句子按「整理表」也能直接放進指定欄位（會附頁碼）。可複製到 Word 或下載 Excel。'],
       ['APA 參考文獻', '專案頁最下方複製 APA 第 7 版參考文獻（貼到 Word 保留斜體與首行凸排），或下載 Word、RIS（Zotero／EndNote）、BibTeX。'],
       ['匯出與備份', '「匯出」把書目、筆記、重點存成 Markdown、CSV、BibTeX、RIS；「備份與還原」下載整個書庫的備份檔，沒登入時請定期備份。'],
@@ -2623,6 +2624,7 @@ document.addEventListener('submit', ev => {
   if (f === 'register') { AUTH.pending = { name: fd.name.trim(), avatar: ui.pickAv || 0 }; return doAuth(async () => { const c = await AUTH.fb.A.createUserWithEmailAndPassword(AUTH.fb.auth, fd.email.trim(), fd.password); await AUTH.fb.A.updateProfile(c.user, { displayName: fd.name.trim() }); AUTH.fb.A.sendEmailVerification(c.user).catch(() => {}); }, sb); }
   if (f === 'profile') { const n = (fd.name || '').trim().slice(0, 40); if (AUTH.user) { AUTH.profile = { ...(AUTH.profile || {}), name: n || me().name }; rememberProfile(); pushNow(); } else { S.profile.name = n; saveState(); } render(); toast('已儲存'); return; }
   if (f === 'int-add') { const inp = ev.target.kw; const v = inp.value; inp.value = ''; addInterestKw(v); return; }
+  if (f === 'pj-join') { const m = String(fd.link || '').trim().match(/(?:#\/)?join\/([^/\s?#]+)\/([^/\s?#]+)/); if (!m) return toast('看起來不是邀請連結，請確認是組員按「複製邀請連結」給你的那一串', 4000); go(`#/join/${m[1]}/${m[2]}`); return; }
   if (f === 'tb-col') { const pid = ev.target.dataset.v, k = ev.target.dataset.k2, tb = tblOf(pid); const n = fd.name.trim(); if (!n) return; if (k) tb.cols.find(c => c.k === k).n = n; else tb.cols.push({ k: 'c' + Date.now().toString(36), n }); tbTouch(tb); closeSheet(); render(); return; }
   if (f === 'tb-newpj') { const name = fd.name.trim(); if (!name) return; const p = projCreate(name, ''); ui.tbPj = p.id; tbReaderSheet(ui.tbQ); return; }
   if (f === 'tb-reader') { const q = ui.tbQ; const pid = fd.pj; const tb = tblOf(pid); let k = fd.col; if (k === '__new') { const n = (fd.newcol || '').trim(); if (!n) return toast('請填新欄位名稱'); k = 'c' + Date.now().toString(36); tb.cols.push({ k, n }); }

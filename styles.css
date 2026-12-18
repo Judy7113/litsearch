@@ -941,3 +941,9 @@ details.guide[open] summary::after { transform: rotate(90deg); }
 /* ===== 新用戶選研究方向 ===== */
 .onb-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 6px; }
 .onb-head h3 { margin-top: 2px; }
+
+/* ===== 加入組員的專案 ===== */
+.pj-join { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 18px; border-radius: 14px; background: var(--accent-soft); }
+.pj-join > .i { width: 22px; height: 22px; color: var(--accent); flex: none; }
+.pj-join-t { min-width: 180px; } .pj-join-t b { display: block; } .pj-join-t small { color: var(--text-2); font-size: 12.5px; }
+.pj-join .field { flex: 1; min-width: 220px; }
