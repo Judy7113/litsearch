@@ -5,5 +5,6 @@ window.LS_FIREBASE = {
   projectId: "litsearch-ee3a7",
   storageBucket: "litsearch-ee3a7.firebasestorage.app",
   messagingSenderId: "39621785704",
-  appId: "1:39621785704:web:43b2a6d3d3258a9467e3dd"
+  appId: "1:39621785704:web:43b2a6d3d3258a9467e3dd",
+  measurementId: "G-DQEVCXDCDK"
 };
